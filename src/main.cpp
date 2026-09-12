@@ -74,9 +74,18 @@ volatile float targetRPM = 33.33; // ← ALTERE AQUI ou via Serial Monitor
 float currentRPM = 0.0;
 float targetRPMSet = 0.0;
 unsigned long lastRampUpdate = 0;
-const unsigned long RAMP_INTERVAL_MS = 20; // atualiza a cada 20 ms
-float rampIncrementPerStep = 0;            // calculado quando inicia rampa
+// 50 ms entre passos: cada passo é uma escrita UART no VACTUAL, e o write() do
+// TMCStepper carrega um delay(2) interno. A 20 ms eram 60 escritas por partida
+// só de rampa, o que sozinho engasgava o loop.
+const unsigned long RAMP_INTERVAL_MS = 50;
 bool isRamping = false;
+// A rampa é função do TEMPO DECORRIDO, não da contagem de iterações. A versão
+// anterior somava um incremento fixo por volta do loop (lastRampUpdate +=
+// RAMP_INTERVAL_MS), então com o loop abaixo de 50 Hz ela esticava na mesma
+// proporção — o prato ficava girando devagar por vários segundos.
+unsigned long rampStartMs = 0;
+unsigned long rampDurationMs = 0;
+float rampStartRPM = 0;
 float tonearmAngle = 0;
 float tonearmAngleMax = 160.0;  // ângulo acima do qual o braço é considerado levantado
 float tonearmAngleMin = 125.0;  // ângulo abaixo do qual o final de disco é detectado
@@ -117,6 +126,63 @@ bool angleFilterReady = false;
 unsigned long outOfRangeStartTime = 0;
 static const unsigned long OFF_CONFIRM_MS = 120;
 
+// O timeout padrão do Wire no ESP32 é 50 ms. Uma leitura sadia do MT6701 a
+// 100 kHz leva menos de 1 ms, então 50 ms é 50x mais do que o necessário — e é
+// exatamente o que o loop paga, por transação, quando o barramento trava.
+static const uint16_t I2C_TIMEOUT_MS = 10;
+// Com o sensor mudo não adianta martelar o barramento 50 vezes por segundo:
+// cada tentativa travada rouba tempo do servidor web. Depois de algumas falhas
+// seguidas as tentativas são espaçadas; volta ao normal na primeira leitura boa.
+// Backoff escalonado. Medido no aparelho: com o barramento travado (erro 5 =
+// timeout) CADA transação custa ~1000 ms, e o setTimeOut do Wire não vale nesse
+// caminho. A 500 ms de intervalo isso consumia dois terços do loop — era a
+// causa real da interface lenta e do motor em trancos. Com um sensor morto a
+// tentativa passa a ser rara o bastante para não atrapalhar nada.
+static const uint8_t SENSOR_FAIL_BACKOFF_AFTER = 5;   // -> 500 ms
+static const uint8_t SENSOR_FAIL_GIVEUP_AFTER = 20;   // -> 30 s
+static const unsigned long ANGLE_RETRY_INTERVAL_MS = 500;
+static const unsigned long ANGLE_GIVEUP_INTERVAL_MS = 30000;
+// Tentativa de destravar o barramento. Espaçada em 60 s e só quando o SDA está
+// realmente preso em nível baixo: a recuperação derruba e reinstala o driver
+// I2C, e fazer isso a cada 5 s indefinidamente é troca de heap à toa quando o
+// sensor está apenas ausente (nesse caso o NACK é limpo, o barramento não trava
+// e não há nada a recuperar).
+static const unsigned long I2C_RECOVER_INTERVAL_MS = 60000;
+unsigned long lastI2CRecover = 0;
+
+// Instrumentação do loop. "Às vezes fica lenta" só vira diagnóstico quando dá
+// para medir: guarda o pior tempo de uma volta e a taxa de iterações.
+unsigned long loopLastStart = 0;
+unsigned long loopWindowStart = 0;
+uint32_t loopMaxUs = 0;         // pior caso acumulando na janela atual
+uint32_t loopMaxUsReported = 0; // pior caso da última janela fechada
+uint32_t loopCount = 0;
+uint32_t loopHz = 0;
+
+// Cronômetro por fase do loop. Saber que "o loop está lento" não diz nada; o
+// que resolve é saber QUAL chamada está segurando. Cada fase guarda o próprio
+// pior caso na janela de 1 s.
+struct PhaseTimer {
+  uint32_t maxUs = 0;      // acumulando na janela atual
+  uint32_t reported = 0;   // janela fechada, é o que o /diag mostra
+};
+PhaseTimer phWs, phHttp, phTelnet, phOta, phBroadcast, phThermal, phSensor,
+    phMotor;
+
+#define TIME_PHASE(p, code)                                                    \
+  do {                                                                         \
+    uint32_t _t0 = micros();                                                   \
+    code;                                                                      \
+    uint32_t _d = (uint32_t)(micros() - _t0);                                  \
+    if (_d > (p).maxUs)                                                        \
+      (p).maxUs = _d;                                                          \
+  } while (0)
+
+static void rollPhase(PhaseTimer &p) {
+  p.reported = p.maxUs;
+  p.maxUs = 0;
+}
+
 // STEPPER MOTOR
 
 const float CLOCK_CORRECTION =
@@ -130,6 +196,20 @@ const float CLOCK_CORRECTION =
 
 // Corrente RMS (ajuste conforme seu motor - comece baixo!)
 #define RMS_CURRENT_MA 700 // Ex: 400-800mA para NEMA17 comum
+
+// Afinação do StealthChop2. Deixe em false até ter tempo de experimentar.
+//
+// Ligar isto NÃO é só "mais silencioso": muda o regime de torque do motor por
+// completo. Com pwm_autoscale(false) — o original — o rms_current não tem
+// efeito nenhum e o motor recebe o que o pwm_ofs=150 mandar, que nesta montagem
+// era bem mais do que os 700 mA nominais. Ao ligar a regulação de verdade a
+// corrente virou 700 mA de fato, o torque caiu, e o prato de 740 g em
+// acionamento direto passou a patinar e andar em trancos.
+//
+// Para retomar o trabalho de ruído: ligue esta flag e use os comandos "p" e "i"
+// do telnet para achar a corrente que mantém a rotação firme, subindo a partir
+// de ~900 mA em vez de descer de 700.
+static const bool STEALTHCHOP2_TUNING = false;
 
 // Corrente de operação, ajustável em tempo real pelo telnet (comando "i") e
 // salva na NVS. A amplitude do cogging e do ripple de torque é proporcional à
@@ -423,6 +503,8 @@ struct TonearmDiag {
   uint16_t rawMax = 0;
   unsigned long windowStart = 0;
   uint16_t spanLastWindow = 0;
+  uint16_t recoveries = 0; // quantas vezes o barramento precisou ser destravado
+  uint8_t lastProbeErr = 255; // 255 = ainda não sondado
 };
 TonearmDiag tdiag;
 
@@ -445,11 +527,28 @@ static uint8_t mt6701ReadReg(uint8_t reg, uint8_t *out) {
   return 0;
 }
 
+// Sonda de presença: uma transação de endereço com STOP. Custa ~0,13 ms mesmo
+// quando ninguém responde (medido: a varredura dos 126 endereços leva 17 ms).
+static uint8_t mt6701Probe() {
+  Wire.beginTransmission(MT6701_ADDR);
+  uint8_t err = Wire.endTransmission(true);
+  tdiag.lastProbeErr = err;
+  return err;
+}
+
 bool readTonearmAngle(float *angleOut) {
   uint8_t hi = 0, lo = 0;
   tdiag.reads++;
 
-  uint8_t err = mt6701ReadReg(MT6701_REG_ANGLE_HI, &hi);
+  // A leitura de registrador precisa de repeated start (endTransmission(false)
+  // + requestFrom), mas essa transação combinada leva ~500 ms para desistir
+  // quando não há ninguém no endereço — o setTimeOut(10) não vale nesse
+  // caminho. Com duas por leitura, isso segurava o loop inteiro por 1007 ms,
+  // medido no aparelho. A sonda barata resolve: se ninguém responde, sai antes
+  // de encostar no caminho lento. Com o sensor presente custa 0,13 ms a mais.
+  uint8_t err = mt6701Probe();
+  if (err == 0)
+    err = mt6701ReadReg(MT6701_REG_ANGLE_HI, &hi);
   if (err == 0)
     err = mt6701ReadReg(MT6701_REG_ANGLE_LO, &lo);
 
@@ -483,6 +582,28 @@ bool readTonearmAngle(float *angleOut) {
 
   *angleOut = tdiag.angle;
   return true;
+}
+
+// Barramento travado: se um escravo ficou no meio de uma transferência, ele
+// segura o SDA em nível baixo e NENHUMA transação nova completa — todas vão até
+// o timeout. Pulsar o SCL manualmente faz o escravo terminar o byte pendente e
+// soltar a linha. É a receita padrão de recuperação de I2C.
+void recoverI2CBus() {
+  Wire.end();
+
+  pinMode(tonearmPin_SCL, OUTPUT_OPEN_DRAIN);
+  pinMode(tonearmPin_SDA, INPUT_PULLUP);
+  digitalWrite(tonearmPin_SCL, HIGH);
+
+  for (int i = 0; i < 9 && digitalRead(tonearmPin_SDA) == LOW; i++) {
+    digitalWrite(tonearmPin_SCL, LOW);
+    delayMicroseconds(5);
+    digitalWrite(tonearmPin_SCL, HIGH);
+    delayMicroseconds(5);
+  }
+
+  Wire.begin(tonearmPin_SDA, tonearmPin_SCL);
+  Wire.setTimeOut(I2C_TIMEOUT_MS);
 }
 
 bool tonearmSensorOk() {
@@ -634,6 +755,10 @@ void onTelnetInput(String str) {
     }
     runCurrentMa = (uint16_t)mA;
     applyRunCurrent();
+    if (!STEALTHCHOP2_TUNING)
+      DEBUG_PRINT("AVISO: STEALTHCHOP2_TUNING=false. Neste modo o TMC2209 "
+                  "ignora IRUN/IHOLD e a corrente vem do pwm_ofs — este ajuste "
+                  "fica salvo mas nao tem efeito.");
     prefs.begin("config", false);
     prefs.putUShort("runCurrent", runCurrentMa);
     prefs.end();
@@ -717,9 +842,14 @@ void toggleMotor(bool ligar = false) {
     // 740 g de acrílico precisam de mais. SpreadCycle dá o torque para arrancar;
     // como isso acontece antes da agulha encostar, o ruído extra não vai parar
     // no disco. Volta para StealthChop assim que o prato chega na rotação.
-    driver.rms_current(startCurrentMa, 1.0f);
-    if (SPINUP_USE_SPREADCYCLE)
-      driver.en_spreadCycle(true);
+    // Boost de corrente e SpreadCycle só têm sentido com a regulação ligada:
+    // sem ela o rms_current não faz nada, e trocar o chopper mexeria num regime
+    // de corrente que já estava calibrado pelo pwm_ofs.
+    if (STEALTHCHOP2_TUNING) {
+      driver.rms_current(startCurrentMa, 1.0f);
+      if (SPINUP_USE_SPREADCYCLE)
+        driver.en_spreadCycle(true);
+    }
 
     currentRPM = 0.0f;
     isRamping = false;
@@ -731,8 +861,10 @@ void toggleMotor(bool ligar = false) {
     // Cancela partida pendente se estiver desligando. Se ela foi abortada no
     // meio, o driver pode ter ficado em SpreadCycle e na corrente de pico.
     if (spinupState != SPINUP_IDLE) {
-      driver.en_spreadCycle(false);
-      applyRunCurrent();
+      if (STEALTHCHOP2_TUNING) {
+        driver.en_spreadCycle(false);
+        applyRunCurrent();
+      }
       spinupState = SPINUP_IDLE;
     }
     isRamping = false;
@@ -758,13 +890,12 @@ void startRampTo(float newTargetRPM, float accelTimeSeconds = 2.0) {
   if (accelTimeSeconds <= 0.05)
     accelTimeSeconds = 0.05;
 
-  float deltaRPM = newTargetRPM - currentRPM;
-  float steps = (accelTimeSeconds * 1000.0) / RAMP_INTERVAL_MS;
-
-  rampIncrementPerStep = deltaRPM / steps;
+  rampStartRPM = currentRPM;
+  rampStartMs = millis();
+  rampDurationMs = (unsigned long)(accelTimeSeconds * 1000.0f);
 
   isRamping = true;
-  lastRampUpdate = millis();
+  lastRampUpdate = 0;
 }
 
 File fsUploadFile;
@@ -938,31 +1069,33 @@ void setup() {
   driver.en_spreadCycle(
       false); // DESLIGA SpreadCycle (obrigatório para Stealth)
 
-  // pwm_autoscale ESTAVA EM false, apesar do comentário dizer "Ativa
-  // StealthChop2". false é StealthChop **1**: malha aberta, amplitude fixa
-  // definida à mão por pwm_ofs/pwm_grad. Nesse modo o datasheet é explícito —
-  // "the current settings IRUN and IHOLD have no influence" — ou seja,
-  // rms_current() não fazia absolutamente nada, e a corrente real saía do
-  // pwm_ofs=150 chutado. Uma amplitude que não casa com a resistência da bobina
-  // e a tensão de alimentação distorce a senoide de corrente, e é essa distorção
-  // que vira desequilíbrio entre as duas fases → o pico de ~56 Hz medido.
-  // pwm_autoscale(true) é o StealthChop2 de verdade: regula a corrente em malha
-  // fechada pela back-EMF e respeita o rms_current.
-  driver.pwm_autoscale(true);
-  driver.pwm_autograd(true); // só tem efeito com pwm_autoscale=1
-
-  // Valores iniciais do autotune (defaults de reset do TMC2209). Com autoscale
-  // ligado eles são só o ponto de partida: o driver converge para
-  // PWM_OFS_AUTO/PWM_GRAD_AUTO sozinho.
-  driver.pwm_ofs(36);
-  driver.pwm_grad(14);
-
-  // fPWM = fCLK * 2/683 = 35 kHz com o oscilador interno de 12 MHz. Bem acima
-  // da faixa audível e com mais resolução de corrente que os 47 kHz de antes
-  // (pwm_freq=2), o que deixa a senoide mais limpa. Vale experimentar 0 e 2.
-  driver.pwm_freq(1);
-
-  applyRunCurrent(); // agora sim tem efeito
+  if (STEALTHCHOP2_TUNING) {
+    // StealthChop2 de verdade: regula a corrente em malha fechada pela back-EMF
+    // e faz o rms_current valer. No papel é mais silencioso — corrige o
+    // desequilíbrio entre as fases que aparecia como o pico de ~56 Hz.
+    // Na prática, nesta montagem, derrubou o torque (ver o comentário da flag).
+    driver.pwm_autoscale(true);
+    driver.pwm_autograd(true); // só tem efeito com pwm_autoscale=1
+    // Pontos de partida do autotune (defaults de reset do TMC2209).
+    driver.pwm_ofs(36);
+    driver.pwm_grad(14);
+    // fPWM = fCLK * 2/683 = 35 kHz. Mais resolução de corrente que os 47 kHz
+    // do pwm_freq=2, o que deixa a senoide mais limpa.
+    driver.pwm_freq(1);
+    applyRunCurrent();
+  } else {
+    // Configuração original, a que funcionava neste toca-discos.
+    // Atenção: com pwm_autoscale(false) o datasheet é explícito — "the current
+    // settings IRUN and IHOLD have no influence". Ou seja, rms_current() e os
+    // comandos "i"/"p" do telnet NÃO fazem efeito neste modo; quem manda na
+    // corrente é o pwm_ofs. Para mexer em corrente, ligue STEALTHCHOP2_TUNING.
+    driver.pwm_autoscale(false);
+    driver.pwm_freq(2);
+    driver.pwm_ofs(150);
+    driver.pwm_grad(4);
+    driver.pwm_autograd(true);
+    driver.rms_current(RMS_CURRENT_MA);
+  }
 
   driver.TPWMTHRS(0); // Fica 100% em StealthChop (sem troca de modo)
 
@@ -1060,12 +1193,13 @@ void setup() {
   server.on("/diag", HTTP_GET, []() {
     JsonDocument doc;
 
-    Wire.beginTransmission(MT6701_ADDR);
-    uint8_t ack = Wire.endTransmission(true);
-
+    // Sem tráfego I2C aqui. A sonda ao vivo que existia custava ~1000 ms com o
+    // barramento travado, e como esta rota é consultada de forma periódica pela
+    // interface, o próprio diagnóstico virava a causa da lentidão que ele
+    // deveria explicar. O resultado vem da última sonda do ciclo de leitura.
     doc["addr"] = MT6701_ADDR;
-    doc["ack"] = (ack == 0);
-    doc["ackErr"] = ack;
+    doc["ack"] = (tdiag.lastProbeErr == 0);
+    doc["ackErr"] = tdiag.lastProbeErr;
     doc["initOk"] = tdiag.initOk;
     doc["ok"] = tdiag.lastReadOk;
     doc["err"] = tdiag.lastError;
@@ -1077,6 +1211,7 @@ void setup() {
     doc["consecErrors"] = tdiag.consecutiveErrors;
     doc["sinceOkMs"] = tdiag.lastOkMs ? (long)(millis() - tdiag.lastOkMs) : -1;
     doc["span"] = tdiag.spanLastWindow;
+    doc["recoveries"] = tdiag.recoveries;
     doc["sda"] = tonearmPin_SDA;
     doc["scl"] = tonearmPin_SCL;
     doc["tonearmMin"] = tonearmAngleMin;
@@ -1086,13 +1221,55 @@ void setup() {
     doc["finalDisco"] = finalDisco;
     doc["uptimeS"] = (uint32_t)(millis() / 1000);
 
+    // Saúde do firmware — é o que responde "por que a interface ficou lenta".
+    doc["loopMaxMs"] = loopMaxUsReported / 1000.0;
+    doc["loopHz"] = loopHz;
+    JsonObject ph = doc["phaseMs"].to<JsonObject>();
+    ph["ws"] = phWs.reported / 1000.0;
+    ph["http"] = phHttp.reported / 1000.0;
+    ph["telnet"] = phTelnet.reported / 1000.0;
+    ph["ota"] = phOta.reported / 1000.0;
+    ph["broadcast"] = phBroadcast.reported / 1000.0;
+    ph["thermal"] = phThermal.reported / 1000.0;
+    ph["sensor"] = phSensor.reported / 1000.0;
+    doc["heap"] = ESP.getFreeHeap();
+    doc["heapMin"] = ESP.getMinFreeHeap();
+    doc["wsClients"] = webSocket.connectedClients();
+    doc["rssi"] = WiFi.RSSI();
+
+    // A varredura do barramento NÃO entra aqui: são 126 transações, ~60 ms com
+    // o barramento sadio e vários segundos com ele travado. Como esta rota é
+    // consultada de forma periódica pela interface, isso sozinho engasgava o
+    // servidor. Ficou em /i2cscan, sob demanda.
+
+    String json;
+    serializeJson(doc, json);
+    server.send(200, "application/json", json);
+  });
+
+  // Varredura do barramento, sob demanda (botão na modal de diagnóstico).
+  // Cara por natureza — não deve ser chamada em laço.
+  server.on("/i2cscan", HTTP_GET, []() {
+    JsonDocument doc;
     JsonArray scan = doc["i2cScan"].to<JsonArray>();
+    // Com o barramento travado cada endereço custa o timeout inteiro; sem
+    // prazo, varrer 126 endereços prenderia o aparelho por minutos.
+    unsigned long t0 = millis();
+    uint8_t last = 0;
+    bool aborted = false;
     for (uint8_t a = 1; a < 127; a++) {
+      if (millis() - t0 > 2000) {
+        aborted = true;
+        break;
+      }
+      last = a;
       Wire.beginTransmission(a);
       if (Wire.endTransmission(true) == 0)
         scan.add(a);
     }
-
+    doc["scanMs"] = millis() - t0;
+    doc["aborted"] = aborted;
+    doc["scannedUpTo"] = last;
     String json;
     serializeJson(doc, json);
     server.send(200, "application/json", json);
@@ -1208,6 +1385,16 @@ void setup() {
 
   webSocket.begin();
   webSocket.onEvent(webSocketEvent);
+  // NÃO habilitar enableHeartbeat() nesta versão da biblioteca. Em
+  // WebSocketsServer.cpp a conexão nasce com lastPing=millis() e
+  // pongReceived=false, e handleHBTimeout() conta timeout sempre que
+  // pongReceived é falso e passou pongTimeout — sem checar se algum ping
+  // chegou a ser enviado. Ou seja, toda conexão nova já começa acumulando
+  // timeout fantasma, e num loop lento isso vira desconexão em ciclo: a
+  // interface conecta, cai, reconecta e nunca chega a responder comando nenhum.
+  // O problema de slots ocupados por clientes mortos que isso tentava resolver
+  // era hipótese, não medição — "Clientes WebSocket" no /diag mostra se ele
+  // existe de verdade antes de tentar de novo.
 
   DEBUG_PRINT("Websocket...OK");
 
@@ -1239,7 +1426,11 @@ void setup() {
 
   // O driver foi configurado antes da NVS estar disponível: reaplica a corrente
   // que ficou salva do último ajuste.
-  applyRunCurrent();
+  // Só reaplica quando a regulação está ligada: no modo original o
+  // rms_current não tem efeito sobre a corrente, e usar um multiplicador de
+  // hold diferente do padrão seria mudar o comportamento sem necessidade.
+  if (STEALTHCHOP2_TUNING)
+    applyRunCurrent();
 
   DEBUG_PRINT("Config load...OK");
 
@@ -1273,7 +1464,8 @@ void setup() {
 
 
 
-Wire.begin(tonearmPin_SDA,tonearmPin_SCL); // SDA, SCL
+Wire.begin(tonearmPin_SDA, tonearmPin_SCL); // SDA, SCL
+  Wire.setTimeOut(I2C_TIMEOUT_MS);
 
 #if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
   // O retorno era descartado: se a inicialização falhasse, nada indicava isso.
@@ -1293,7 +1485,32 @@ Wire.begin(tonearmPin_SDA,tonearmPin_SCL); // SDA, SCL
 }
 
 void loop() {
-  webSocket.loop();
+  // Medição do tempo de volta do loop, para o /diag.
+  unsigned long nowUs = micros();
+  if (loopLastStart) {
+    uint32_t dt = (uint32_t)(nowUs - loopLastStart);
+    if (dt > loopMaxUs)
+      loopMaxUs = dt;
+  }
+  loopLastStart = nowUs;
+  loopCount++;
+  if (millis() - loopWindowStart >= 1000) {
+    loopWindowStart = millis();
+    loopMaxUsReported = loopMaxUs;
+    loopHz = loopCount;
+    loopMaxUs = 0;
+    loopCount = 0;
+    rollPhase(phWs);
+    rollPhase(phHttp);
+    rollPhase(phTelnet);
+    rollPhase(phOta);
+    rollPhase(phBroadcast);
+    rollPhase(phThermal);
+    rollPhase(phSensor);
+    rollPhase(phMotor);
+  }
+
+  TIME_PHASE(phWs, webSocket.loop());
 
   // Rede de segurança: se a partida emperrar (UART caiu, rampa não completou),
   // o braço não pode ficar preso no ar para sempre esperando um evento que não
@@ -1319,7 +1536,8 @@ void loop() {
     if (!isRamping) {
       // Na rotação: sai do SpreadCycle (barulhento) e volta para o StealthChop,
       // ainda na corrente de pico enquanto o prato estabiliza.
-      driver.en_spreadCycle(false);
+      if (STEALTHCHOP2_TUNING)
+        driver.en_spreadCycle(false);
       // Agora sim a agulha pode descer, com o prato já na velocidade final.
       if (liftDescentPending) {
         moveServo(posicaoLiftMin, tempoDescidaLigarMs, SERVO_HOLD_WHEN_DOWN);
@@ -1333,6 +1551,10 @@ void loop() {
 
   case SPINUP_SETTLE:
     if (millis() - spinupTime >= SPINUP_SETTLE_MS) {
+      if (!STEALTHCHOP2_TUNING) {
+        spinupState = SPINUP_IDLE; // sem regulação não há corrente para baixar
+        break;
+      }
       taperCurrentMa = startCurrentMa;
       spinupState = SPINUP_TAPER;
       spinupTime = millis();
@@ -1363,16 +1585,23 @@ void loop() {
   // Serviço da rampa de velocidade (antes isRamping era setado por
   // startRampTo() e nunca consumido por ninguém — a rampa não existia).
   if (isRamping && millis() - lastRampUpdate >= RAMP_INTERVAL_MS) {
-    lastRampUpdate += RAMP_INTERVAL_MS;
-    currentRPM += rampIncrementPerStep;
+    lastRampUpdate = millis();
+    unsigned long elapsed = millis() - rampStartMs;
 
-    if ((rampIncrementPerStep >= 0 && currentRPM >= targetRPMSet) ||
-        (rampIncrementPerStep < 0 && currentRPM <= targetRPMSet)) {
+    if (elapsed >= rampDurationMs) {
       currentRPM = targetRPMSet;
       isRamping = false;
       setRPM(currentRPM); // último passo com log
     } else {
-      setRPM(currentRPM, false); // silencioso: são ~75 passos por partida
+      // Posição na rampa vem do relógio: mesmo que o loop engasgue, a partida
+      // termina no tempo previsto em vez de esticar junto.
+      float p = (float)elapsed / (float)rampDurationMs;
+      currentRPM = rampStartRPM + (targetRPMSet - rampStartRPM) * p;
+      // setRPM(0) significa PARAR e desabilita o driver pelo pino EN. No
+      // primeiro passo da rampa o tempo decorrido é zero e o valor calculado
+      // dá exatamente 0, então vai um piso mínimo para não desligar o motor
+      // logo no instante em que ele deveria começar a girar.
+      setRPM(currentRPM < 0.5f ? 0.5f : currentRPM, false);
     }
   }
 
@@ -1388,12 +1617,12 @@ void loop() {
 
   if (millis() - lastStatusUpdate > 200) {
     lastStatusUpdate = millis();
-    broadcastStatus();
+    TIME_PHASE(phBroadcast, broadcastStatus());
   }
 
-  ArduinoOTA.handle();
-  server.handleClient();
-  telnet.loop(); // Mantém o Telnet vivo
+  TIME_PHASE(phOta, ArduinoOTA.handle());
+  TIME_PHASE(phHttp, server.handleClient());
+  TIME_PHASE(phTelnet, telnet.loop()); // Mantém o Telnet vivo
                  /*
                    bool wifiConectadoAgora = (WiFi.status() == WL_CONNECTED);
                
@@ -1422,7 +1651,16 @@ void loop() {
   // A leitura I2C é limitada a 20 ms e passa por um filtro exponencial: sem
   // ele, um único valor ruidoso do MT6701 acima de tonearmAngleMax já disparava
   // o desligamento e levantava o braço do nada.
-  if (millis() - lastAngleRead >= ANGLE_READ_INTERVAL_MS) {
+  // Com o sensor falhando, espaça as tentativas: cada transação travada custa
+  // até I2C_TIMEOUT_MS, e a 50 leituras por segundo isso consome o loop inteiro
+  // — que é o servidor web parando de responder.
+  unsigned long anglePeriod = ANGLE_READ_INTERVAL_MS;
+  if (tdiag.consecutiveErrors >= SENSOR_FAIL_GIVEUP_AFTER)
+    anglePeriod = ANGLE_GIVEUP_INTERVAL_MS;
+  else if (tdiag.consecutiveErrors >= SENSOR_FAIL_BACKOFF_AFTER)
+    anglePeriod = ANGLE_RETRY_INTERVAL_MS;
+
+  if (millis() - lastAngleRead >= anglePeriod) {
     lastAngleRead = millis();
 
     float leitura;
@@ -1430,7 +1668,8 @@ void loop() {
     leitura = tonearm.getAngleDegrees();
     bool leituraOk = true;
 #else
-    bool leituraOk = readTonearmAngle(&leitura);
+    bool leituraOk;
+    TIME_PHASE(phSensor, leituraOk = readTonearmAngle(&leitura));
 #endif
 
     // Numa falha de leitura o ângulo anterior é mantido. O que NÃO pode
@@ -1443,6 +1682,17 @@ void loop() {
       } else {
         tonearmAngle += ANGLE_FILTER_ALPHA * (leitura - tonearmAngle);
       }
+    } else if (tdiag.lastError == 5 &&
+               millis() - lastI2CRecover >= I2C_RECOVER_INTERVAL_MS) {
+      // Erro 5 do Wire é timeout: o barramento está preso, não apenas vazio
+      // (endereço ausente devolve NACK, que é o erro 2 e é rápido). O guard
+      // anterior olhava digitalRead(SDA), mas com os pinos entregues ao
+      // periférico I2C essa leitura não reflete a linha — a recuperação nunca
+      // disparava.
+      lastI2CRecover = millis();
+      tdiag.recoveries++;
+      DEBUG_PRINT("Barramento I2C travado (timeout); tentando destravar.");
+      recoverI2CBus();
     }
   }
 
@@ -1533,7 +1783,7 @@ void loop() {
     }
   }
 
-  checkThermalStatus();
+  TIME_PHASE(phThermal, checkThermalStatus());
 
   //if (verificarSensorMT6701()) {
     // Código para continuar o funcionamento normal aqui...

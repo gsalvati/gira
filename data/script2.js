@@ -1,9 +1,6 @@
 let socket;
 let reconnectTimer = null;
 let heartbeatTimer = null;
-let heartbeatMissed = 0;
-const HEARTBEAT_INTERVAL = 1500;   // ping a cada 1.5s
-const HEARTBEAT_TIMEOUT  = 3000;   // considera morto após 3s sem pong
 const RECONNECT_INTERVAL = 1000;   // tenta reconectar a cada 1s
 let isOnline = false;
 let pendingCommands = [];          // buffer de comandos quando offline
@@ -20,61 +17,94 @@ function initWebSocket() {
 
     socket.onopen = function(e) {
         console.log("WebSocket conectado");
-        isOnline = true;
-        heartbeatMissed = 0;
+        // Só conta como online quando o primeiro status chegar de verdade.
+        lastMessageAt = 0;
+        setOnline(false, t('conn.connecting'));
+        startHeartbeat();
 
         // Envia comandos pendentes que acumularam enquanto offline
         while (pendingCommands.length > 0) {
             const cmd = pendingCommands.shift();
             try { socket.send(JSON.stringify(cmd)); } catch (e) {}
         }
-
-        startHeartbeat();
     };
 
     socket.onmessage = function(event) {
-        heartbeatMissed = 0; // reset heartbeat em qualquer mensagem
+        lastMessageAt = Date.now();
+        setOnline(true);
         const data = JSON.parse(event.data);
         updateUI(data);
     };
 
     socket.onclose = function(event) {
         console.log("WebSocket desconectado");
-        isOnline = false;
-        stopHeartbeat();
+        setOnline(false);
         scheduleReconnect();
     };
 
     socket.onerror = function(error) {
         console.log("WebSocket erro: ", error);
-        isOnline = false;
+        setOnline(false);
         socket.close();
     };
 }
 
-function startHeartbeat() {
-    stopHeartbeat();
-    heartbeatTimer = setInterval(() => {
-        if (!socket || socket.readyState !== WebSocket.OPEN) {
-            stopHeartbeat();
-            return;
-        }
-        if (heartbeatMissed >= 2) {
-            console.log("Heartbeat falhou, forçando reconexão...");
-            socket.close();
-            return;
-        }
-        heartbeatMissed++;
-        // envia um ping silencioso — servidor ecoa mensagens de broadcast
-        // como fallback, usamos a mensagem regular de status do servidor
-    }, HEARTBEAT_INTERVAL);
+// Liveness de verdade: o firmware transmite status a cada 200 ms, então um
+// silêncio de mais de LIVENESS_TIMEOUT já significa que ele parou de responder
+// — mesmo com o socket ainda dizendo OPEN, que é o caso mais traiçoeiro: a
+// página parecia conectada e os cliques sumiam no vazio.
+const LIVENESS_TIMEOUT = 2500;
+let lastMessageAt = 0;
+
+// Controles que só fazem sentido com o toca-discos respondendo.
+const LIVE_CONTROLS = ['motorToggle', 'rpm33', 'rpm45', 'modeManual',
+                       'modeAuto', 'liftSlider', 'liftUp', 'liftDown'];
+
+let onlineApplied = null;  // null = nunca aplicado, força a primeira passada
+let reasonApplied = null;
+// Janela curta em que "Conectando…" é honesto; depois disso é falta de conexão.
+const firstAttemptUntil = Date.now() + 2000;
+
+function setOnline(online, reason) {
+    const msg = online ? '' : (reason || t('conn.offline'));
+    if (onlineApplied === online && reasonApplied === msg) return;
+    onlineApplied = online;
+    reasonApplied = msg;
+    isOnline = online;
+
+    const disp = document.getElementById('angleDisplay');
+    if (disp) disp.classList.toggle('offline', !online);
+
+    LIVE_CONTROLS.forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.toggle('ctl-offline', !online);
+        if ('disabled' in el) el.disabled = !online;
+    });
+
+    const banner = document.getElementById('connBanner');
+    if (banner) banner.textContent = msg;
+
+    if (!online) {
+        const span = document.getElementById('tonearmAngleSpan');
+        if (span) span.innerText = '--';
+    }
 }
 
-function stopHeartbeat() {
-    if (heartbeatTimer) {
-        clearInterval(heartbeatTimer);
-        heartbeatTimer = null;
-    }
+function startHeartbeat() {
+    if (heartbeatTimer) return;
+    heartbeatTimer = setInterval(() => {
+        const open = socket && socket.readyState === WebSocket.OPEN;
+        const fresh = (Date.now() - lastMessageAt) < LIVENESS_TIMEOUT;
+        setOnline(open && fresh,
+                  Date.now() < firstAttemptUntil ? t('conn.connecting') : undefined);
+        // Socket aberto mas mudo: o TCP está de pé e o firmware travou. Fechar
+        // força o ciclo de reconexão em vez de ficar preso num socket zumbi.
+        if (open && !fresh && (Date.now() - lastMessageAt) > LIVENESS_TIMEOUT * 3) {
+            console.log('Socket aberto mas sem dados; reconectando.');
+            socket.close();
+        }
+    }, 500);
 }
 
 function scheduleReconnect() {
@@ -117,6 +147,9 @@ function sendCmd(cmdObj) {
         socket.send(JSON.stringify(cmdObj));
         return true;
     } else {
+        // Sem limite isso vira uma enxurrada de comandos velhos disparados de
+        // uma vez quando a conexão voltar.
+        if (pendingCommands.length >= 5) pendingCommands.shift();
         pendingCommands.push(cmdObj);
         // Tenta reconectar imediatamente
         initWebSocket();
@@ -289,6 +322,8 @@ function updateSpinSpeed() {
 }
 
 window.onload = function() {
+    setOnline(false, t('conn.connecting'));
+    startHeartbeat();
     initWebSocket();
     
     if ('serviceWorker' in navigator) {
@@ -391,9 +426,6 @@ function renderDiag(d) {
   verdict.textContent = msg;
 
   const errRate = d.reads ? (100 * d.errors / d.reads).toFixed(2) : '0.00';
-  const scan = d.i2cScan.length
-      ? d.i2cScan.map(a => '0x' + a.toString(16).toUpperCase().padStart(2, '0')).join(', ')
-      : 'nenhum dispositivo encontrado';
 
   let h = '';
   h += '<div class="diag-sec">COMUNICAÇÃO</div>';
@@ -402,7 +434,9 @@ function renderDiag(d) {
   h += diagRow('initializeI2C()', d.initOk ? 'OK' : 'FALHOU', d.initOk ? 'ok' : 'bad');
   h += diagRow('Último erro', WIRE_ERR[d.err] || ('código ' + d.err), d.err ? 'bad' : 'ok');
   h += diagRow('Pinos SDA / SCL', 'GPIO ' + d.sda + ' / GPIO ' + d.scl, '');
-  h += diagRow('Varredura do barramento', scan, d.i2cScan.length ? '' : 'bad');
+  h += diagRow('Varredura do barramento',
+               '<button id="scanBtn" class="diag-scan">varrer</button> ' +
+               '<span id="scanOut">' + (lastScan || '—') + '</span>', '');
 
   h += '<div class="diag-sec">LEITURA</div>';
   h += diagRow('Valor bruto (0–16383)', d.raw, '');
@@ -416,6 +450,37 @@ function renderDiag(d) {
                d.sinceOkMs < 0 ? 'nunca leu' : d.sinceOkMs + ' ms',
                d.sinceOkMs < 0 || d.sinceOkMs > 1000 ? 'bad' : 'ok');
 
+  // O loop do firmware serve o servidor web, o WebSocket e o sensor. Quando o
+  // pior tempo de volta dispara, é isso que aparece como interface travando.
+  h += '<div class="diag-sec">SAÚDE DO FIRMWARE</div>';
+  h += diagRow('Pior volta do loop', d.loopMaxMs.toFixed(1) + ' ms',
+               d.loopMaxMs > 100 ? 'bad' : (d.loopMaxMs > 30 ? 'warn' : 'ok'));
+  h += diagRow('Iterações por segundo', d.loopHz,
+               d.loopHz < 100 ? 'bad' : (d.loopHz < 500 ? 'warn' : 'ok'));
+  h += diagRow('Memória livre', (d.heap / 1024).toFixed(1) + ' KB (mínimo ' +
+               (d.heapMin / 1024).toFixed(1) + ' KB)',
+               d.heapMin < 20000 ? 'bad' : (d.heapMin < 40000 ? 'warn' : 'ok'));
+  h += diagRow('Clientes WebSocket', d.wsClients + ' de 5',
+               d.wsClients >= 5 ? 'bad' : (d.wsClients >= 4 ? 'warn' : 'ok'));
+  h += diagRow('Sinal WiFi', d.rssi + ' dBm',
+               d.rssi < -80 ? 'bad' : (d.rssi < -70 ? 'warn' : 'ok'));
+
+  // Quando "pior volta do loop" dispara, é esta lista que diz qual chamada
+  // está segurando. Foi assim que se descobriu que a leitura do sensor com o
+  // barramento travado custava 1 segundo por tentativa.
+  if (d.phaseMs) {
+    const rotulos = { ws: 'WebSocket', http: 'Servidor HTTP', telnet: 'Telnet',
+                      ota: 'OTA', broadcast: 'Envio de status',
+                      thermal: 'Leitura térmica', sensor: 'Leitura do sensor' };
+    h += '<div class="diag-sec">ONDE O LOOP GASTA TEMPO (pior caso)</div>';
+    Object.keys(rotulos).forEach(k => {
+      const v = d.phaseMs[k];
+      if (v === undefined) return;
+      h += diagRow(rotulos[k], v.toFixed(2) + ' ms',
+                   v > 100 ? 'bad' : (v > 20 ? 'warn' : 'ok'));
+    });
+  }
+
   h += '<div class="diag-sec">LIMIARES E ESTADO</div>';
   h += diagRow('Faixa de tocada', d.tonearmMin.toFixed(1) + '° … ' + d.tonearmMax.toFixed(1) + '°', '');
   h += diagRow('Motor ligado', d.motorLigado ? 'sim' : 'não', '');
@@ -424,6 +489,33 @@ function renderDiag(d) {
   h += diagRow('Uptime', d.uptimeS + ' s', '');
 
   rows.innerHTML = h;
+
+  const btn = document.getElementById('scanBtn');
+  if (btn) btn.addEventListener('click', runScan);
+}
+
+// A varredura são 126 transações I2C. Com o barramento sadio leva ~60 ms; com
+// ele travado, vários segundos — por isso saiu do /diag periódico e virou uma
+// ação explícita.
+let lastScan = '';
+function runScan() {
+  const out = document.getElementById('scanOut');
+  if (out) out.textContent = 'varrendo…';
+  fetch('/i2cscan', { cache: 'no-store' }).then(r => r.json()).then(d => {
+    const achados = d.i2cScan.length
+      ? d.i2cScan.map(a => '0x' + a.toString(16).toUpperCase().padStart(2, '0')).join(', ')
+      : 'nenhum dispositivo';
+    // Varredura interrompida = barramento travado: cada endereço está custando
+    // o timeout inteiro em vez de devolver NACK na hora.
+    lastScan = achados + ' (' + d.scanMs + ' ms' +
+               (d.aborted ? ', ABORTADA em 0x' + d.scannedUpTo.toString(16).toUpperCase() +
+                            ' — barramento travado' : '') + ')';
+    const o = document.getElementById('scanOut');
+    if (o) { o.textContent = lastScan; o.className = d.i2cScan.length ? '' : 'bad'; }
+  }).catch(() => {
+    const o = document.getElementById('scanOut');
+    if (o) { o.textContent = 'falhou'; o.className = 'bad'; }
+  });
 }
 
 async function fetchDiag() {

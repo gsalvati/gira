@@ -44,6 +44,8 @@ const translations = {
     'status.offline':       'No response from the turntable.',
 
     'btn.diag':            '🔍 SENSOR DIAGNOSTICS',
+    'conn.offline':        'Not connected to the turntable — controls disabled',
+    'conn.connecting':     'Connecting…',
     'diag.title':          'MT6701 TONEARM SENSOR',
     'diag.auto':           'Auto-refresh (1s)',
     'diag.refresh':        'Refresh',
@@ -160,6 +162,8 @@ const translations = {
     'status.offline':       'Sem resposta do toca-discos.',
 
     'btn.diag':            '🔍 DIAGNÓSTICO DO SENSOR',
+    'conn.offline':        'Sem conexão com o toca-discos — comandos desabilitados',
+    'conn.connecting':     'Conectando…',
     'diag.title':          'SENSOR MT6701 DO BRAÇO',
     'diag.auto':           'Atualizar sozinho (1s)',
     'diag.refresh':        'Atualizar',
@@ -259,6 +263,8 @@ const translations = {
     'status.offline':       'Sin respuesta del tocadiscos.',
 
     'btn.diag':            '🔍 DIAGNÓSTICO DEL SENSOR',
+    'conn.offline':        'Sin conexión con el tocadiscos — controles deshabilitados',
+    'conn.connecting':     'Conectando…',
     'diag.title':          'SENSOR MT6701 DEL BRAZO',
     'diag.auto':           'Actualizar solo (1s)',
     'diag.refresh':        'Actualizar',

@@ -532,7 +532,16 @@
       fetchAndPopulate();
       loadFiles();
       pollLive();
-      liveTimer = setInterval(pollLive, 700);
+      // 700 ms era agressivo demais: cada chamada é uma requisição HTTP que o
+      // ESP32 atende no mesmo loop que serve todo o resto. 1,5 s é suficiente
+      // para posicionar o braço e conferir o ângulo.
+      liveTimer = setInterval(pollLive, 1500);
+      // Sem a página visível não há por que continuar consultando.
+      document.addEventListener('visibilitychange', () => {
+        clearInterval(liveTimer);
+        liveTimer = document.hidden ? null : setInterval(pollLive, 1500);
+        if (!document.hidden) pollLive();
+      });
     })();
   </script>
 </body>

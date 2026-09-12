@@ -164,3 +164,38 @@
   background: #3498db; color: #fff; border: none;
   padding: 9px 20px; border-radius: 6px; font-weight: 600; cursor: pointer;
 }
+
+.diag-scan {
+  background: #2a2a2a; color: #ccc; border: 1px solid #444;
+  border-radius: 5px; padding: 3px 10px; font-size: .78rem;
+  font-family: inherit; cursor: pointer; margin-right: 6px;
+}
+.diag-scan:hover { border-color: #666; color: #fff; }
+
+/* ===== Estado da conexão =====
+   O círculo do ângulo é o indicador: laranja pulsante quando o WebSocket está
+   entregando dados e aceitando comandos, cinza claro e parado quando não. Sem
+   isso não havia como distinguir "o braço está parado" de "o toca-discos não
+   está respondendo" — os dois mostravam a mesma tela. */
+.toneArmAngleDisplay.offline {
+  border-color: #b0b0b0;
+  color: #b0b0b0;
+  animation: none;
+  box-shadow: none;
+}
+
+/* Controles que dependem do socket. Ficam inertes e visivelmente apagados
+   enquanto não há conexão, em vez de aceitar cliques que somem no vazio. */
+.ctl-offline {
+  opacity: 0.4;
+  pointer-events: none;
+  filter: grayscale(1);
+}
+
+.conn-banner {
+  text-align: center;
+  font-size: 0.82rem;
+  color: #b0b0b0;
+  margin-bottom: 10px;
+  min-height: 1.1em;
+}

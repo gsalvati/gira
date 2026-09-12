@@ -214,9 +214,36 @@ function setRPM(val) {
     sendCmd({ cmd: "rpm", val: val });
 }
 
+// Arrastar o slider dispara um evento 'input' por pixel. Enviar todos eles
+// entope o WebSocket e faz o ESP32 gastar tempo desserializando JSON em vez de
+// tocar o servo. O alvo é enviado no máximo a cada LIFT_SEND_INTERVAL_MS, e o
+// último valor sempre é enviado no fim do arrasto para não parar num ângulo
+// diferente do que o usuário soltou.
+const LIFT_SEND_INTERVAL_MS = 60;
+let liftLastSent = 0;
+let liftPending = null;
+let liftFlushTimer = null;
+
+function flushLift() {
+    liftFlushTimer = null;
+    if (liftPending === null) return;
+    liftLastSent = Date.now();
+    sendCmd({ cmd: "servo", val: liftPending });
+    liftPending = null;
+}
+
 function setLift(val) {
-    liftValue.textContent = val+'°';
-    sendCmd({ cmd: "servo", val: parseFloat(val) });
+    const angle = parseFloat(val);
+    liftValue.textContent = angle + '°';
+    liftPending = angle;
+
+    const since = Date.now() - liftLastSent;
+    if (since >= LIFT_SEND_INTERVAL_MS) {
+        if (liftFlushTimer) { clearTimeout(liftFlushTimer); liftFlushTimer = null; }
+        flushLift();
+    } else if (!liftFlushTimer) {
+        liftFlushTimer = setTimeout(flushLift, LIFT_SEND_INTERVAL_MS - since);
+    }
 }
 
 function updateMotorVisualState() {

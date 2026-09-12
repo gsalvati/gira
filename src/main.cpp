@@ -106,6 +106,17 @@ unsigned long DEBOUNCE_DELAY_MS = 1500; // 2 segundos
 bool debounceLowAngleActive =
     false; // Flag para rastrear se estamos contando tempo
 
+// Leitura e filtragem do ângulo do braço
+unsigned long lastAngleRead = 0;
+static const unsigned long ANGLE_READ_INTERVAL_MS = 20;
+// Filtro exponencial: 0.30 a 50 Hz ≈ 15 ms de constante de tempo — corta o
+// ruído de leitura do MT6701 sem atrasar de forma perceptível a detecção.
+static const float ANGLE_FILTER_ALPHA = 0.30f;
+bool angleFilterReady = false;
+// Confirmação antes de desligar por ângulo fora da faixa.
+unsigned long outOfRangeStartTime = 0;
+static const unsigned long OFF_CONFIRM_MS = 120;
+
 // STEPPER MOTOR
 
 const float CLOCK_CORRECTION =
@@ -145,51 +156,183 @@ float rpmSelecionado = 33.333;
 float ajusteFino33 = 1.0;
 float ajusteFino45 = 1.0;
 float posicaoServo = posicaoLiftMax;
-float targetServoPos = posicaoLiftMax;
-float currentServoPos = posicaoLiftMax;
-float servoStartPos = posicaoLiftMax;
-unsigned long servoMoveStartTime = 0;
-unsigned long servoMoveDuration = 0;
-unsigned long lastServoWriteTime = 0;
 unsigned long motorStartupTime = 0;
 bool motorStartupActive = false;
 
 bool atualizando = false;
 
+// ===================== LIFT / SERVO =====================
 // Pulse width range for the servo — adjust if your servo has a different range.
 // Common micro servos: 500–2500 µs (≈ 0.09° per µs → ~0.1° resolution).
 static const int SERVO_MIN_US = 500;
 static const int SERVO_MAX_US = 2500;
 
+// LEDC timer width for the servo PWM. ESP32Servo defaults to 10 bits on the C3,
+// which at 50 Hz means 20000 µs / 1024 = 19.5 µs per tick — about 1.8° per step.
+// The 40° of lift travel would then land on only ~21 distinct positions, which
+// is what makes the movement look stepped no matter how smooth the ramp is.
+// 14 bits (the C3 maximum) gives 1.22 µs/tick ≈ 0.11° per step.
+static const int SERVO_TIMER_BITS = 14;
+
+// Speed/acceleration limits used when the lift is dragged from the web UI.
+static const float SERVO_MANUAL_VMAX = 35.0f;  // °/s
+static const float SERVO_MANUAL_AMAX = 120.0f; // °/s²
+
+// Servo control task tick. 20 ms is one servo frame at 50 Hz — writing faster
+// than the frame rate cannot produce any extra motion.
+static const uint32_t SERVO_TICK_MS = 20;
+
+// Keep the servo powered after a move settles. Set to false only if your lift
+// holds its position mechanically: cutting the pulses removes the idle buzz
+// (which travels into the plinth and the stylus), but on a lift that is not
+// self-holding the arm would drop.
+static const bool SERVO_HOLD_ALWAYS = false;
+static const unsigned long SERVO_RELEASE_DELAY_MS = 600;
+
+// Motion state. currentServoPos/servoVel are owned by servoTask; the target and
+// the profile limits are published by moveServo()/trackServo() under servoMux.
+static portMUX_TYPE servoMux = portMUX_INITIALIZER_UNLOCKED;
+static float currentServoPos = posicaoLiftMax;
+static float servoVel = 0.0f; // °/s
+static volatile float targetServoPos = posicaoLiftMax;
+static volatile float servoVmax = SERVO_MANUAL_VMAX;
+static volatile float servoAmax = SERVO_MANUAL_AMAX;
+static volatile bool servoHold = true;
+static int lastServoWriteUs = -1;
+
 // Writes a fractional degree value using microseconds instead of integer degrees.
 // oServo.write(int) truncates to whole degrees; this gives sub-degree resolution.
 inline void writeServoAngle(float deg) {
-  int us = (int)roundf(SERVO_MIN_US + (deg / 180.0f) * (SERVO_MAX_US - SERVO_MIN_US));
-  oServo.writeMicroseconds(constrain(us, SERVO_MIN_US, SERVO_MAX_US));
+  int us = (int)lroundf(SERVO_MIN_US + (deg / 180.0f) * (SERVO_MAX_US - SERVO_MIN_US));
+  us = constrain(us, SERVO_MIN_US, SERVO_MAX_US);
+  if (us == lastServoWriteUs)
+    return; // LEDC holds the last duty; re-writing the same value does nothing
+  lastServoWriteUs = us;
+  oServo.writeMicroseconds(us);
 }
 
-// Smoothstep ease-in/ease-out: gentle acceleration and deceleration.
-inline float easeInOut(float t) {
-  return t * t * (3.0f - 2.0f * t);
-}
-
+// Starts a timed move. `time` is the nominal travel time in ms; the profile is
+// triangular (accelerate over the first half, decelerate over the second), so
+// covering distance D in time T needs vmax = 2D/T and amax = 4D/T².
+// Re-targeting mid-move is safe: servoTask carries its current velocity over
+// and re-plans instead of restarting the ramp from a standstill.
 void moveServo(float angle, unsigned long time, bool hold) {
 #if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
-  targetServoPos = angle;
-  servoStartPos = currentServoPos;
-  servoMoveStartTime = millis();
-  servoMoveDuration = time;
-  if (time == 0) {
-    currentServoPos = angle;
-    posicaoServo = currentServoPos;
-    writeServoAngle(currentServoPos);
+  float distance = fabsf(angle - currentServoPos);
+  float vmax, amax;
+
+  if (time == 0 || distance < 0.01f) {
+    // Immediate move: let the follower snap on its next tick.
+    vmax = 100000.0f;
+    amax = 1000000.0f;
+  } else {
+    float T = time / 1000.0f;
+    vmax = 2.0f * distance / T;
+    amax = 4.0f * distance / (T * T);
   }
+
+  portENTER_CRITICAL(&servoMux);
+  targetServoPos = angle;
+  servoVmax = vmax;
+  servoAmax = amax;
+  servoHold = hold;
+  portEXIT_CRITICAL(&servoMux);
 #elif (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV))
   oServo.moveTo(angle, time, hold);
 #elif 0
   oServo.write(servoPin, angle);
 #endif
 }
+
+// Continuous target update for the web UI slider. Dragging the slider emits an
+// event per pixel; feeding each one to moveServo() would restart a new ramp
+// from zero velocity every few milliseconds, which is felt as stutter. Here the
+// speed limit stays fixed so the whole drag comes out as one continuous motion.
+void trackServo(float angle) {
+#if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
+  portENTER_CRITICAL(&servoMux);
+  targetServoPos = angle;
+  servoVmax = SERVO_MANUAL_VMAX;
+  servoAmax = SERVO_MANUAL_AMAX;
+  servoHold = true;
+  portEXIT_CRITICAL(&servoMux);
+#else
+  moveServo(angle, 200, true);
+#endif
+}
+
+#if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
+// Runs the lift on its own fixed 20 ms tick. Keeping it out of loop() is what
+// makes the motion fluid: loop() also serves HTTP, telnet, OTA and the TMC2209
+// UART, and those can stall it for tens of milliseconds at a time.
+static void servoTask(void *) {
+  const float dt = SERVO_TICK_MS / 1000.0f;
+  TickType_t lastWake = xTaskGetTickCount();
+  unsigned long settledAt = 0;
+  bool servoReleased = false;
+
+  for (;;) {
+    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(SERVO_TICK_MS));
+
+    float target, vmax, amax;
+    bool hold;
+    portENTER_CRITICAL(&servoMux);
+    target = targetServoPos;
+    vmax = servoVmax;
+    amax = servoAmax;
+    hold = servoHold;
+    portEXIT_CRITICAL(&servoMux);
+
+    float distance = target - currentServoPos;
+
+    // Settled: park on the target and optionally cut the pulses.
+    if (fabsf(distance) < 0.02f && fabsf(servoVel) < 0.5f) {
+      currentServoPos = target;
+      servoVel = 0.0f;
+      posicaoServo = currentServoPos;
+
+      if (!hold && !SERVO_HOLD_ALWAYS) {
+        if (servoReleased)
+          continue; // já sem pulso: não reenergiza a cada tick
+        if (settledAt == 0)
+          settledAt = millis();
+        if (millis() - settledAt >= SERVO_RELEASE_DELAY_MS) {
+          oServo.release();
+          lastServoWriteUs = -1; // força uma escrita real no próximo movimento
+          servoReleased = true;
+          continue;
+        }
+      }
+
+      writeServoAngle(currentServoPos);
+      continue;
+    }
+    settledAt = 0;
+    servoReleased = false;
+
+    // Fastest speed we can still be at and brake to a stop exactly on target.
+    float vStop = sqrtf(2.0f * amax * fabsf(distance));
+    float vDesired = copysignf(fminf(vmax, vStop), distance);
+
+    // Acceleration limit — this is what removes the abrupt start and stop.
+    float dv = vDesired - servoVel;
+    float dvMax = amax * dt;
+    servoVel += constrain(dv, -dvMax, dvMax);
+
+    currentServoPos += servoVel * dt;
+
+    // Never step past the target.
+    if ((distance > 0 && currentServoPos > target) ||
+        (distance < 0 && currentServoPos < target)) {
+      currentServoPos = target;
+      servoVel = 0.0f;
+    }
+
+    posicaoServo = currentServoPos;
+    writeServoAngle(currentServoPos);
+  }
+}
+#endif
 
 
 bool verificarSensorMT6701() {
@@ -210,16 +353,31 @@ bool verificarSensorMT6701() {
 }
 
 
+// Every TMC2209 register read is a blocking UART transaction: TMCStepper does
+// delay(2) before scanning for the reply and delay(2) after it, and retries on
+// CRC error. The previous version read DRV_STATUS three times per loop() — once
+// directly, once inside otpw() and once inside ot() — stalling the loop for
+// 12 ms or more on every single iteration, and far longer whenever the UART
+// glitched. One read every 2 s, decoded locally, costs the same as one third of
+// one of those old iterations.
+static unsigned long lastThermalCheck = 0;
+static const unsigned long THERMAL_CHECK_INTERVAL_MS = 2000;
+
 void checkThermalStatus() {
-  uint32_t drv_status = driver.DRV_STATUS();
+  if (millis() - lastThermalCheck < THERMAL_CHECK_INTERVAL_MS)
+    return;
+  lastThermalCheck = millis();
+
+  TMC2208_n::DRV_STATUS_t status{0};
+  status.sr = driver.DRV_STATUS();
 
   // otpw: Over Temperature Pre-Warning (~120°C)
-  if (driver.otpw()) {
+  if (status.otpw) {
     DEBUG_PRINT("ALERTA: Driver atingiu 120°C! Considere reduzir a corrente.");
   }
 
   // ot: Over Temperature Critical (~150°C)
-  if (driver.ot()) {
+  if (status.ot) {
     DEBUG_PRINT("ERRO: Driver desligado por superaquecimento!");
   }
 }
@@ -284,25 +442,25 @@ void accelerateTo(float targetRPM, unsigned long accelTimeMs = 1500) {
 }
 
 void toggleMotor(bool ligar = false) {
-  int8_t result = driver.test_connection();
-
-  if (result == 0) {
-    DEBUG_PRINT("SUCESSO: UART comunicando!");
-    Serial.print("SUCESSO: UART comunicando!");
-  } else {
-    DEBUG_PRINTF("ERRO: Falha na comunicação (Código: %d)\\n", result);
-    Serial.printf("ERRO: Falha na comunicação (Código: %d)\\n", result);
-    DEBUG_PRINT("Verifique: 1. Alimentação VMOT (12V) ligada? 2. Resistor de "
-                "1k? 3. Pinos TX/RX invertidos?");
-    digitalWrite(pinoEnable, HIGH);
-  }
+  // O movimento do lift é comandado primeiro: quanto antes o servoTask receber
+  // o alvo, antes a rampa começa. As transações UART do driver abaixo levam
+  // alguns ms cada e não devem ficar na frente do braço.
   if (ligar) {
     // Cancela shutdown pendente se estiver ligando
     motorShutdownActive = false;
 
-    posicaoServo = posicaoLiftMin;
-    moveServo(posicaoServo, tempoDescidaLigarMs, true);
+    moveServo(posicaoLiftMin, tempoDescidaLigarMs, true);
     posicaoLift = false;
+
+    int8_t result = driver.test_connection();
+    if (result == 0) {
+      DEBUG_PRINT("SUCESSO: UART comunicando!");
+    } else {
+      DEBUG_PRINTF("ERRO: Falha na comunicação (Código: %d)\n", result);
+      DEBUG_PRINT("Verifique: 1. Alimentação VMOT (12V) ligada? 2. Resistor de "
+                  "1k? 3. Pinos TX/RX invertidos?");
+      digitalWrite(pinoEnable, HIGH);
+    }
 
     // liga motor
     driver.rms_current(1000); // 1000mA (limite do motor)
@@ -316,15 +474,18 @@ void toggleMotor(bool ligar = false) {
     // Cancela startup pendente se estiver desligando
     motorStartupActive = false;
 
-    posicaoServo = posicaoLiftMax;
-    moveServo(posicaoServo, tempoSubidaDesligarMs, false);
+    moveServo(posicaoLiftMax, tempoSubidaDesligarMs, false);
     posicaoLift = true;
 
-    // Inicia timer NÃO-BLOQUEANTE para desligar o motor após o servo subir
+    // Inicia timer NÃO-BLOQUEANTE para desligar o motor após o servo subir.
+    // O atraso acompanha o tempo de subida configurado: com um valor fixo de
+    // 3 s, qualquer tempoSubida acima disso pararia o prato com a agulha ainda
+    // apoiada no disco.
     motorShutdownActive = true;
     motorShutdownTime = millis();
+    motorShutdownDelayMs = tempoSubidaDesligarMs + 400.0f;
   }
-  motorLigado = !motorLigado;
+  motorLigado = ligar;
 }
 
 void startRampTo(float newTargetRPM, float accelTimeSeconds = 2.0) {
@@ -423,12 +584,15 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t *payload,
         else
           rpmSelecionado = 45.0;
         targetRPM = rpmSelecionado;
-        setRPM(targetRPM);
+        // Só aplica se o prato já estiver girando. setRPM() faz
+        // digitalWrite(pinoEnable, LOW), então trocar 33/45 com o motor
+        // desligado fazia o prato sair girando sozinho com o braço no ar.
+        if (motorLigado)
+          setRPM(targetRPM);
       } else if (cmd == "servo") {
         float novaPos = doc["val"].as<float>();
         if (novaPos >= posicaoLiftMax && novaPos <= posicaoLiftMin) {
-          posicaoServo = novaPos;
-          moveServo(posicaoServo, 200, false);
+          trackServo(novaPos);
         }
       } else if (cmd == "oper") {
         if (doc["val"] == "manual") {
@@ -451,8 +615,8 @@ void setup() {
   DEBUG_PRINT("Setup init...");
 
 #if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
-  // Runtime logic for C3
-  oServo.attach(servoPin);
+  // Runtime logic for C3 — o attach e a primeira posição ficam no fim do
+  // setup(), depois de carregar posicaoLiftMax da NVS.
 #elif (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV)) && 0
   // Runtime logic for S3
   // configure our main settings in the ESP32 LEDC registry
@@ -754,6 +918,24 @@ void setup() {
   posicaoServo = posicaoLiftMax;
   currentServoPos = posicaoLiftMax;
   targetServoPos = posicaoLiftMax;
+  servoVel = 0.0f;
+
+#if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
+  // O attach com a faixa explícita faz o mapeamento de writeServoAngle() bater
+  // com o que a biblioteca aceita: o default é 544–2400 µs, então os 500–2500
+  // usados no cálculo eram silenciosamente cortados nas pontas.
+  oServo.attach(servoPin, SERVO_MIN_US, SERVO_MAX_US);
+  // Precisa vir DEPOIS do attach: attach() reseta timer_width para o default da
+  // biblioteca (10 bits no C3) sempre que o pino ainda não estava conectado.
+  oServo.setTimerWidth(SERVO_TIMER_BITS);
+  // setTimerWidth() reescala o contador interno, então a primeira posição real
+  // tem que ser escrita logo em seguida.
+  lastServoWriteUs = -1;
+  writeServoAngle(currentServoPos);
+
+  xTaskCreate(servoTask, "servo", 3072, nullptr, 3, nullptr);
+  DEBUG_PRINT("Servo task...OK");
+#endif
   // Serial.println("Início setup - antes de Wire");
 
 
@@ -789,29 +971,8 @@ void loop() {
     motorShutdownActive = false;
   }
 
-#if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
-  if (currentServoPos != targetServoPos) {
-    if (servoMoveDuration == 0) {
-      currentServoPos = targetServoPos;
-      posicaoServo = currentServoPos;
-      writeServoAngle(currentServoPos);
-    } else {
-      if (millis() - lastServoWriteTime >= 15) {
-        lastServoWriteTime = millis();
-        unsigned long elapsed = millis() - servoMoveStartTime;
-        if (elapsed >= servoMoveDuration) {
-          currentServoPos = targetServoPos;
-        } else {
-          // easeInOut gives a gentle start and stop — critical for tonearm safety
-          float progress = easeInOut((float)elapsed / servoMoveDuration);
-          currentServoPos = servoStartPos + (targetServoPos - servoStartPos) * progress;
-        }
-        posicaoServo = currentServoPos;
-        writeServoAngle(currentServoPos);
-      }
-    }
-  }
-#endif
+  // O lift agora roda em servoTask(), num tick fixo de 20 ms, independente da
+  // latência variável deste loop.
 
   if (millis() - lastStatusUpdate > 200) {
     lastStatusUpdate = millis();
@@ -845,14 +1006,29 @@ void loop() {
                    wifiConectadoAnterior = wifiConectadoAgora;
                  */
 
-//  acionar o motor conforme o angulo do braço
+  //  acionar o motor conforme o angulo do braço.
+  // A leitura I2C é limitada a 20 ms e passa por um filtro exponencial: sem
+  // ele, um único valor ruidoso do MT6701 acima de tonearmAngleMax já disparava
+  // o desligamento e levantava o braço do nada.
+  if (millis() - lastAngleRead >= ANGLE_READ_INTERVAL_MS) {
+    lastAngleRead = millis();
+
+    float leitura;
 #if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
-  tonearmAngle = tonearm.angleRead();
+    leitura = tonearm.angleRead();
 #elif (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV))
-  tonearmAngle = tonearm.getAngleDegrees();
-#elif 0
-  tonearmAngle = tonearm.angleRead();
+    leitura = tonearm.getAngleDegrees();
+#else
+    leitura = tonearm.angleRead();
 #endif
+
+    if (!angleFilterReady) {
+      tonearmAngle = leitura;
+      angleFilterReady = true;
+    } else {
+      tonearmAngle += ANGLE_FILTER_ALPHA * (leitura - tonearmAngle);
+    }
+  }
 
   //DEBUG_PRINTF("angulo tonearm: %.1f\n", tonearmAngle); // Mantenha para
   // debug
@@ -868,19 +1044,30 @@ void loop() {
         finalDisco = false;
       }
     }
-    // Lógica de DESLIGAR (imediata, sem debounce - segurança primeiro)
-    if (motorLigado && (tonearmAngle > tonearmAngleMax || tonearmAngle < tonearmAngleMin)) {
-      DEBUG_PRINT("angulo DESLIGANDO");
-      toggleMotor(false);
+    // Lógica de DESLIGAR. Continua rápida (segurança primeiro), mas exige que a
+    // condição se mantenha por OFF_CONFIRM_MS para não reagir a um único pico
+    // de ruído do sensor — que aparecia como o braço levantando sozinho.
+    if (motorLigado &&
+        (tonearmAngle > tonearmAngleMax || tonearmAngle < tonearmAngleMin)) {
+      if (outOfRangeStartTime == 0)
+        outOfRangeStartTime = millis();
 
-      if (tonearmAngle < tonearmAngleMin) {
-        DEBUG_PRINT("FINAL DISCO");
-        finalDisco = true;
+      if (millis() - outOfRangeStartTime >= OFF_CONFIRM_MS) {
+        DEBUG_PRINT("angulo DESLIGANDO");
+        toggleMotor(false);
+
+        if (tonearmAngle < tonearmAngleMin) {
+          DEBUG_PRINT("FINAL DISCO");
+          finalDisco = true;
+        }
+
+        // Reset debounce ao levantar
+        outOfRangeStartTime = 0;
+        lowAngleStartTime = 0;
+        debounceLowAngleActive = false;
       }
-
-      // Reset debounce ao levantar
-      lowAngleStartTime = 0;
-      debounceLowAngleActive = false;
+    } else if (motorLigado) {
+      outOfRangeStartTime = 0; // voltou para a faixa antes de confirmar
     }
 
     // Lógica de LIGAR com debounce de 2s (só se ângulo <= tonearmAngleMax e >= tonearmAngleMin por

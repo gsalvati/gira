@@ -131,6 +131,55 @@ const float CLOCK_CORRECTION =
 // Corrente RMS (ajuste conforme seu motor - comece baixo!)
 #define RMS_CURRENT_MA 700 // Ex: 400-800mA para NEMA17 comum
 
+// Corrente de operação, ajustável em tempo real pelo telnet (comando "i") e
+// salva na NVS. A amplitude do cogging e do ripple de torque é proporcional à
+// corrente de fase, então baixar isso até o mínimo que ainda segura a rotação
+// sob o atrito da agulha é a redução de ruído mais direta que existe aqui.
+uint16_t runCurrentMa = RMS_CURRENT_MA;
+
+// Corrente de PARTIDA. O prato é acrílico de 740 g apoiado direto no eixo do
+// motor: para um disco de ~30 cm isso dá J = ½mr² ≈ 8e-3 kg·m², que é bastante
+// inércia para vencer parado. Eu tinha removido o pico de corrente original de
+// 1000 mA achando que a rampa bastaria — não basta, e o motor ficava travado
+// sem sair do lugar. O pico volta, agora mantido até o prato estar na rotação.
+uint16_t startCurrentMa = 1000;
+
+// Partida do motor. O StealthChop2 tem dois passos de auto-calibração:
+//  AT#1: bobinas energizadas e motor PARADO, na corrente vigente, por >130 ms
+//        → calibra PWM_OFS_AUTO.
+//  AT#2: motor girando → calibra PWM_GRAD_AUTO.
+// O código antigo pulava os dois: energizava e mandava VACTUAL cheio no mesmo
+// instante, e trocava a corrente no meio da reprodução (o que joga fora a
+// calibração). Aqui a calibração é feita já na corrente de partida, e a queda
+// para a corrente de cruzeiro acontece só depois do prato estabilizado, em
+// degraus pequenos para não dar solavanco nem estalo audível.
+enum MotorSpinup {
+  SPINUP_IDLE,
+  SPINUP_STANDSTILL, // AT#1, parado e energizado
+  SPINUP_RAMP,       // acelerando, SpreadCycle, corrente de partida
+  SPINUP_SETTLE,     // na rotação, esperando estabilizar
+  SPINUP_TAPER       // baixando a corrente até a de cruzeiro
+};
+MotorSpinup spinupState = SPINUP_IDLE;
+unsigned long spinupTime = 0;
+uint16_t taperCurrentMa = 0;
+static const unsigned long STEALTH_STANDSTILL_MS = 200;
+// Rampa generosa: quanto mais longa, menos torque a inércia exige (T = J·α).
+// Não briga mais com o tempo de descida do braço porque a agulha agora só desce
+// depois que o prato chega na rotação — antes o disco começava com a altura
+// subindo junto com a velocidade.
+static const float SPINUP_RAMP_S = 1.2f;
+// SpreadCycle na partida: torque cheio para arrancar. Se ficar rude demais na
+// sua montagem, ponha false e compense subindo a corrente de partida.
+static const bool SPINUP_USE_SPREADCYCLE = true;
+// Se a máquina de partida travar por qualquer motivo, o braço desce assim mesmo.
+static const unsigned long LIFT_DESCENT_FALLBACK_MS = 5000;
+bool liftDescentPending = false;
+unsigned long motorOnTime = 0;
+static const unsigned long SPINUP_SETTLE_MS = 400;
+static const unsigned long TAPER_STEP_MS = 60;
+static const uint16_t TAPER_STEP_MA = 25;
+
 // Pinos UART para o TMC2209
 #define DRIVER_ADDRESS 0b00 // Endereço padrão
 #define R_SENSE 0.11f       // Valor padrão para drivers StepStick
@@ -156,9 +205,6 @@ float rpmSelecionado = 33.333;
 float ajusteFino33 = 1.0;
 float ajusteFino45 = 1.0;
 float posicaoServo = posicaoLiftMax;
-unsigned long motorStartupTime = 0;
-bool motorStartupActive = false;
-
 bool atualizando = false;
 
 // ===================== LIFT / SERVO =====================
@@ -182,12 +228,27 @@ static const float SERVO_MANUAL_AMAX = 120.0f; // °/s²
 // than the frame rate cannot produce any extra motion.
 static const uint32_t SERVO_TICK_MS = 20;
 
-// Keep the servo powered after a move settles. Set to false only if your lift
-// holds its position mechanically: cutting the pulses removes the idle buzz
-// (which travels into the plinth and the stylus), but on a lift that is not
-// self-holding the arm would drop.
-static const bool SERVO_HOLD_ALWAYS = false;
+// Manter o servo energizado depois que o movimento assenta, por posição.
+// Na posição LEVANTADA o servo sustenta o peso do braço: cortar o pulso deixa a
+// agulha cair no disco, então aqui tem que segurar.
+// Na posição BAIXADA o lift está recolhido e normalmente não sustenta nada — o
+// braço se apoia na própria agulha. É seguro cortar o pulso, e é exatamente aí
+// que o zumbido incomoda, com a agulha no sulco.
+// Se o seu lift for de mola (o servo empurra para baixo e a mola levanta),
+// inverta: SERVO_HOLD_WHEN_DOWN = true.
+static const bool SERVO_HOLD_WHEN_UP = false;
+static const bool SERVO_HOLD_WHEN_DOWN = false;
 static const unsigned long SERVO_RELEASE_DELAY_MS = 600;
+
+// Decide a política de hold pela posição de destino, não por quem chamou.
+// Era esse o furo: trackServo() (slider e botões da web) fixava hold=true, e o
+// movimento de descida também passava hold=true, então o servo ficava
+// energizado justamente durante a reprodução.
+static bool holdAtAngle(float angle) {
+  return (fabsf(angle - posicaoLiftMax) <= fabsf(angle - posicaoLiftMin))
+             ? SERVO_HOLD_WHEN_UP
+             : SERVO_HOLD_WHEN_DOWN;
+}
 
 // Motion state. currentServoPos/servoVel are owned by servoTask; the target and
 // the profile limits are published by moveServo()/trackServo() under servoMux.
@@ -250,11 +311,12 @@ void moveServo(float angle, unsigned long time, bool hold) {
 // speed limit stays fixed so the whole drag comes out as one continuous motion.
 void trackServo(float angle) {
 #if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
+  bool hold = holdAtAngle(angle);
   portENTER_CRITICAL(&servoMux);
   targetServoPos = angle;
   servoVmax = SERVO_MANUAL_VMAX;
   servoAmax = SERVO_MANUAL_AMAX;
-  servoHold = true;
+  servoHold = hold;
   portEXIT_CRITICAL(&servoMux);
 #else
   moveServo(angle, 200, true);
@@ -291,7 +353,7 @@ static void servoTask(void *) {
       servoVel = 0.0f;
       posicaoServo = currentServoPos;
 
-      if (!hold && !SERVO_HOLD_ALWAYS) {
+      if (!hold) {
         if (servoReleased)
           continue; // já sem pulso: não reenergiza a cada tick
         if (settledAt == 0)
@@ -334,6 +396,98 @@ static void servoTask(void *) {
 }
 #endif
 
+
+// ===================== DIAGNÓSTICO DO MT6701 =====================
+// MT6701::angleRead() da biblioteca faz `float angle = 0.0f`, chama o driver e
+// DESCARTA o código de retorno. Em qualquer falha de I2C ela devolve 0.0 calado.
+// Como 0° fica abaixo de tonearmAngleMin, um sensor mudo é lido pela lógica
+// automática como "fim de disco" o tempo inteiro. Por isso a leitura passou a
+// ser feita direto no barramento, com o erro na mão.
+#define MT6701_REG_ANGLE_HI 0x03 // bits 13:6
+#define MT6701_REG_ANGLE_LO 0x04 // bits 5:0, alinhados em 7:2
+
+struct TonearmDiag {
+  bool initOk = false;    // retorno de initializeI2C(), que era ignorado
+  bool lastReadOk = false;
+  uint8_t lastError = 0;  // código do Wire, ou 10 = sem resposta na leitura
+  uint16_t raw = 0;       // 0..16383
+  float angle = 0.0f;     // graus, sem filtro
+  uint32_t reads = 0;
+  uint32_t errors = 0;
+  uint32_t consecutiveErrors = 0;
+  unsigned long lastOkMs = 0;
+  // Detecção de leitura travada: sensor sem ímã, ou lendo lixo constante,
+  // devolve sempre o mesmo raw. Sem isso não dá para distinguir de um braço
+  // legitimamente parado.
+  uint16_t rawMin = 0xFFFF;
+  uint16_t rawMax = 0;
+  unsigned long windowStart = 0;
+  uint16_t spanLastWindow = 0;
+};
+TonearmDiag tdiag;
+
+// Acima disso o sensor é considerado fora do ar e a lógica automática é
+// suspensa (se o prato estiver girando, o braço sobe e o motor para).
+static const unsigned long SENSOR_TIMEOUT_MS = 1000;
+
+// 0 = ok. 1..5 = código do Wire.endTransmission. 10 = endereço respondeu mas
+// não veio byte nenhum.
+static uint8_t mt6701ReadReg(uint8_t reg, uint8_t *out) {
+  Wire.beginTransmission(MT6701_ADDR);
+  Wire.write(reg);
+  uint8_t err = Wire.endTransmission(false); // repeated start
+  if (err != 0)
+    return err;
+  if (Wire.requestFrom((uint8_t)MT6701_ADDR, (uint8_t)1) != 1 ||
+      !Wire.available())
+    return 10;
+  *out = Wire.read();
+  return 0;
+}
+
+bool readTonearmAngle(float *angleOut) {
+  uint8_t hi = 0, lo = 0;
+  tdiag.reads++;
+
+  uint8_t err = mt6701ReadReg(MT6701_REG_ANGLE_HI, &hi);
+  if (err == 0)
+    err = mt6701ReadReg(MT6701_REG_ANGLE_LO, &lo);
+
+  if (err != 0) {
+    tdiag.lastReadOk = false;
+    tdiag.lastError = err;
+    tdiag.errors++;
+    tdiag.consecutiveErrors++;
+    return false;
+  }
+
+  uint16_t raw = ((uint16_t)hi << 6) | (uint16_t)(lo >> 2);
+  tdiag.raw = raw;
+  tdiag.angle = raw * (360.0f / 16384.0f);
+  tdiag.lastReadOk = true;
+  tdiag.lastError = 0;
+  tdiag.consecutiveErrors = 0;
+  tdiag.lastOkMs = millis();
+
+  if (raw < tdiag.rawMin)
+    tdiag.rawMin = raw;
+  if (raw > tdiag.rawMax)
+    tdiag.rawMax = raw;
+  if (millis() - tdiag.windowStart >= 2000) {
+    tdiag.spanLastWindow =
+        (tdiag.rawMax >= tdiag.rawMin) ? (tdiag.rawMax - tdiag.rawMin) : 0;
+    tdiag.rawMin = raw;
+    tdiag.rawMax = raw;
+    tdiag.windowStart = millis();
+  }
+
+  *angleOut = tdiag.angle;
+  return true;
+}
+
+bool tonearmSensorOk() {
+  return tdiag.lastOkMs != 0 && (millis() - tdiag.lastOkMs) < SENSOR_TIMEOUT_MS;
+}
 
 bool verificarSensorMT6701() {
   // Inicia uma transmissão vazia para o endereço do sensor
@@ -384,7 +538,7 @@ void checkThermalStatus() {
 
 // ===================== FUNÇÃO DE RPM =====================
 // Calcula VACTUAL corretamente (fCLK = 12 MHz interno)
-void setRPM(float rpm) {
+void setRPM(float rpm, bool verbose = true) {
   if (rpm == 0) {
     driver.VACTUAL(0);
     digitalWrite(pinoEnable, HIGH);
@@ -405,8 +559,24 @@ void setRPM(float rpm) {
   int32_t vactual = (int32_t)round(usteps_per_sec * factor);
 
   driver.VACTUAL(vactual);
-  DEBUG_PRINTF("VACTUAL = %ld  (RPM = %.1f)\n", vactual, rpm);
+  if (verbose)
+    DEBUG_PRINTF("VACTUAL = %ld  (RPM = %.1f)\n", vactual, rpm);
 }
+
+// Energiza as bobinas sem girar. É o passo AT#1 do StealthChop2: o driver
+// precisa ver o motor parado, na corrente de operação, para calibrar
+// PWM_OFS_AUTO antes de começar a andar.
+void holdStandstill() {
+  driver.VACTUAL(0);
+  digitalWrite(pinoEnable, LOW);
+}
+
+// IHOLD = IRUN (o default do TMCStepper é IHOLD = 0,5 × IRUN). O AT#1 do
+// StealthChop2 calibra justamente durante o standstill, então a corrente parado
+// tem que ser a mesma de operação — senão ele calibra para metade e a regulação
+// sai errada assim que o motor começa a girar. Não custa consumo nenhum aqui:
+// com o prato parado o driver é desabilitado por completo pelo pino EN.
+void applyRunCurrent() { driver.rms_current(runCurrentMa, 1.0f); }
 
 // Acelera gradualmente até a RPM alvo
 // accelTimeMs = tempo total da rampa em milissegundos (ex: 2000 = 2 segundos)
@@ -441,6 +611,84 @@ void accelerateTo(float targetRPM, unsigned long accelTimeMs = 1500) {
   setRPM(targetRPM);      // garante o valor final exato
 }
 
+// ===================== AJUSTE FINO POR TELNET =====================
+// A corrente e a frequência de PWM mais silenciosas dependem do motor, da fonte
+// e da mecânica de cada montagem — não dá para acertar no código. Estes
+// comandos deixam procurar o ponto ótimo com o prato girando e o medidor de
+// espectro na mão, sem regravar o firmware a cada tentativa.
+void onTelnetInput(String str) {
+  str.trim();
+  if (str.length() == 0)
+    return;
+
+  char cmd = str.charAt(0);
+  String arg = str.substring(1);
+  arg.trim();
+
+  switch (cmd) {
+  case 'i': { // corrente RMS de operação
+    int mA = arg.toInt();
+    if (mA < 100 || mA > 1200) {
+      DEBUG_PRINT("Uso: i <100..1200>   corrente RMS em mA");
+      break;
+    }
+    runCurrentMa = (uint16_t)mA;
+    applyRunCurrent();
+    prefs.begin("config", false);
+    prefs.putUShort("runCurrent", runCurrentMa);
+    prefs.end();
+    DEBUG_PRINTF("rms_current = %u mA (recalibra na proxima partida)\n",
+                 runCurrentMa);
+    break;
+  }
+  case 'p': { // corrente de PARTIDA (pico)
+    int mA = arg.toInt();
+    if (mA < 200 || mA > 1500) {
+      DEBUG_PRINT("Uso: p <200..1500>   corrente de partida em mA");
+      break;
+    }
+    startCurrentMa = (uint16_t)mA;
+    prefs.begin("config", false);
+    prefs.putUShort("startCurrent", startCurrentMa);
+    prefs.end();
+    DEBUG_PRINTF("corrente de partida = %u mA\n", startCurrentMa);
+    break;
+  }
+  case 'f': { // frequência do chopper
+    int f = arg.toInt();
+    if (arg.length() == 0 || f < 0 || f > 3) {
+      DEBUG_PRINT("Uso: f <0..3>   0=23kHz 1=35kHz 2=47kHz 3=58kHz @12MHz");
+      break;
+    }
+    driver.pwm_freq((uint8_t)f);
+    DEBUG_PRINTF("pwm_freq = %d\n", f);
+    break;
+  }
+  case 's': { // como o StealthChop2 se calibrou
+    uint8_t scaleSum = driver.pwm_scale_sum();
+    int16_t scaleAuto = driver.pwm_scale_auto();
+    uint8_t ofsAuto = driver.pwm_ofs_auto();
+    uint8_t gradAuto = driver.pwm_grad_auto();
+    DEBUG_PRINTF("PWM_SCALE_SUM=%u  PWM_SCALE_AUTO=%d  PWM_OFS_AUTO=%u  "
+                 "PWM_GRAD_AUTO=%u\n",
+                 scaleSum, scaleAuto, ofsAuto, gradAuto);
+    DEBUG_PRINTF("cruzeiro=%u mA  partida=%u mA  RPM=%.3f  motorLigado=%d  "
+                 "spinup=%d\n",
+                 runCurrentMa, startCurrentMa, currentRPM, motorLigado,
+                 (int)spinupState);
+    // Datasheet: com PWM_SCALE_SUM saturado o regulador não tem margem para
+    // corrigir a forma de onda, e o motor fica ruidoso por isso mesmo.
+    if (scaleSum >= 255)
+      DEBUG_PRINT("AVISO: PWM_SCALE_SUM saturado. VM baixa demais ou corrente "
+                  "alta demais para o StealthChop regular.");
+    break;
+  }
+  default:
+    DEBUG_PRINT("Comandos: i <mA> cruzeiro | p <mA> partida | f <0-3> | "
+                "s (status StealthChop2)");
+  }
+}
+
 void toggleMotor(bool ligar = false) {
   // O movimento do lift é comandado primeiro: quanto antes o servoTask receber
   // o alvo, antes a rampa começa. As transações UART do driver abaixo levam
@@ -449,8 +697,10 @@ void toggleMotor(bool ligar = false) {
     // Cancela shutdown pendente se estiver ligando
     motorShutdownActive = false;
 
-    moveServo(posicaoLiftMin, tempoDescidaLigarMs, true);
-    posicaoLift = false;
+    // A descida fica pendente: quem dispara é a máquina de partida, quando o
+    // prato já estiver na rotação.
+    liftDescentPending = true;
+    motorOnTime = millis();
 
     int8_t result = driver.test_connection();
     if (result == 0) {
@@ -462,19 +712,33 @@ void toggleMotor(bool ligar = false) {
       digitalWrite(pinoEnable, HIGH);
     }
 
-    // liga motor
-    driver.rms_current(1000); // 1000mA (limite do motor)
-    setRPM(targetRPM);
+    // Partida na corrente de pico e em SpreadCycle. O StealthChop é ótimo em
+    // regime, mas entrega pouco torque em baixa rotação — justamente onde os
+    // 740 g de acrílico precisam de mais. SpreadCycle dá o torque para arrancar;
+    // como isso acontece antes da agulha encostar, o ruído extra não vai parar
+    // no disco. Volta para StealthChop assim que o prato chega na rotação.
+    driver.rms_current(startCurrentMa, 1.0f);
+    if (SPINUP_USE_SPREADCYCLE)
+      driver.en_spreadCycle(true);
 
-    // Inicia timer não bloqueante para voltar a corrente normal
-    motorStartupTime = millis();
-    motorStartupActive = true;
+    currentRPM = 0.0f;
+    isRamping = false;
+    holdStandstill(); // AT#1 já na corrente de partida
+    spinupState = SPINUP_STANDSTILL;
+    spinupTime = millis();
 
   } else {
-    // Cancela startup pendente se estiver desligando
-    motorStartupActive = false;
+    // Cancela partida pendente se estiver desligando. Se ela foi abortada no
+    // meio, o driver pode ter ficado em SpreadCycle e na corrente de pico.
+    if (spinupState != SPINUP_IDLE) {
+      driver.en_spreadCycle(false);
+      applyRunCurrent();
+      spinupState = SPINUP_IDLE;
+    }
+    isRamping = false;
+    liftDescentPending = false;
 
-    moveServo(posicaoLiftMax, tempoSubidaDesligarMs, false);
+    moveServo(posicaoLiftMax, tempoSubidaDesligarMs, SERVO_HOLD_WHEN_UP);
     posicaoLift = true;
 
     // Inicia timer NÃO-BLOQUEANTE para desligar o motor após o servo subir.
@@ -667,20 +931,38 @@ void setup() {
   driver.begin();
   delay(200);
   driver.toff(2); // Habilita o driver
-  driver.rms_current(RMS_CURRENT_MA);
-  // driver.mstep_reg_select(1);  // necessary for TMC2208 to set microstep
-  // register with UART
+  // driver.mstep_reg_select(1);  // já feito dentro de driver.begin()
   driver.microsteps(MICROSTEPS);
   driver.I_scale_analog(false); // Usa corrente via UART (não potenciômetro)
 
   driver.en_spreadCycle(
-      false);                  // DESLIGA SpreadCycle (obrigatório para Stealth)
-  driver.pwm_autoscale(false); // Ativa StealthChop2
-  driver.pwm_freq(2);          // Auto-tuning do PWM (ainda mais silencioso)
-  driver.pwm_ofs(150); // Valor de amplitude inicial (ajusta a força do campo
-                       // magnético parado)
-  driver.pwm_grad(4);  // Gradiente de aceleração do PWM
-  driver.pwm_autograd(true); // Auto-tuning do PWM (ainda mais silencioso)
+      false); // DESLIGA SpreadCycle (obrigatório para Stealth)
+
+  // pwm_autoscale ESTAVA EM false, apesar do comentário dizer "Ativa
+  // StealthChop2". false é StealthChop **1**: malha aberta, amplitude fixa
+  // definida à mão por pwm_ofs/pwm_grad. Nesse modo o datasheet é explícito —
+  // "the current settings IRUN and IHOLD have no influence" — ou seja,
+  // rms_current() não fazia absolutamente nada, e a corrente real saía do
+  // pwm_ofs=150 chutado. Uma amplitude que não casa com a resistência da bobina
+  // e a tensão de alimentação distorce a senoide de corrente, e é essa distorção
+  // que vira desequilíbrio entre as duas fases → o pico de ~56 Hz medido.
+  // pwm_autoscale(true) é o StealthChop2 de verdade: regula a corrente em malha
+  // fechada pela back-EMF e respeita o rms_current.
+  driver.pwm_autoscale(true);
+  driver.pwm_autograd(true); // só tem efeito com pwm_autoscale=1
+
+  // Valores iniciais do autotune (defaults de reset do TMC2209). Com autoscale
+  // ligado eles são só o ponto de partida: o driver converge para
+  // PWM_OFS_AUTO/PWM_GRAD_AUTO sozinho.
+  driver.pwm_ofs(36);
+  driver.pwm_grad(14);
+
+  // fPWM = fCLK * 2/683 = 35 kHz com o oscilador interno de 12 MHz. Bem acima
+  // da faixa audível e com mais resolução de corrente que os 47 kHz de antes
+  // (pwm_freq=2), o que deixa a senoide mais limpa. Vale experimentar 0 e 2.
+  driver.pwm_freq(1);
+
+  applyRunCurrent(); // agora sim tem efeito
 
   driver.TPWMTHRS(0); // Fica 100% em StealthChop (sem troca de modo)
 
@@ -745,6 +1027,7 @@ void setup() {
 
     // Configuração OTA, Telnet e mDNS só em modo STA
     ArduinoOTA.setHostname("gira");
+    telnet.onInputReceived(onTelnetInput);
     telnet.begin(); // Inicia servidor Telnet na porta 23 padrão
     telnet.println("Use como Serial Monitor remoto.");
     DEBUG_PRINT("Telnet...OK");
@@ -769,6 +1052,50 @@ void setup() {
     }
     server.streamFile(file, "text/html");
     file.close();
+  });
+
+  // Diagnóstico do sensor do braço. Inclui uma varredura do barramento, que é
+  // o que responde na hora se o chip está no endereço esperado, em outro, ou
+  // simplesmente ausente (fiação/pull-ups).
+  server.on("/diag", HTTP_GET, []() {
+    JsonDocument doc;
+
+    Wire.beginTransmission(MT6701_ADDR);
+    uint8_t ack = Wire.endTransmission(true);
+
+    doc["addr"] = MT6701_ADDR;
+    doc["ack"] = (ack == 0);
+    doc["ackErr"] = ack;
+    doc["initOk"] = tdiag.initOk;
+    doc["ok"] = tdiag.lastReadOk;
+    doc["err"] = tdiag.lastError;
+    doc["raw"] = tdiag.raw;
+    doc["angleRaw"] = tdiag.angle;
+    doc["angleFiltered"] = tonearmAngle;
+    doc["reads"] = tdiag.reads;
+    doc["errors"] = tdiag.errors;
+    doc["consecErrors"] = tdiag.consecutiveErrors;
+    doc["sinceOkMs"] = tdiag.lastOkMs ? (long)(millis() - tdiag.lastOkMs) : -1;
+    doc["span"] = tdiag.spanLastWindow;
+    doc["sda"] = tonearmPin_SDA;
+    doc["scl"] = tonearmPin_SCL;
+    doc["tonearmMin"] = tonearmAngleMin;
+    doc["tonearmMax"] = tonearmAngleMax;
+    doc["motorLigado"] = motorLigado;
+    doc["manualOp"] = manualOperation;
+    doc["finalDisco"] = finalDisco;
+    doc["uptimeS"] = (uint32_t)(millis() / 1000);
+
+    JsonArray scan = doc["i2cScan"].to<JsonArray>();
+    for (uint8_t a = 1; a < 127; a++) {
+      Wire.beginTransmission(a);
+      if (Wire.endTransmission(true) == 0)
+        scan.add(a);
+    }
+
+    String json;
+    serializeJson(doc, json);
+    server.send(200, "application/json", json);
   });
 
   server.on("/get_config", HTTP_GET, []() {
@@ -905,8 +1232,14 @@ void setup() {
   manualOperation = prefs.getBool("manualOp", false);       // default false
   tempoDescidaLigarMs = prefs.getULong("tempoDescida", 1200UL);
   tempoSubidaDesligarMs = prefs.getULong("tempoSubida", 2400UL);
+  runCurrentMa = prefs.getUShort("runCurrent", RMS_CURRENT_MA);
+  startCurrentMa = prefs.getUShort("startCurrent", 1000);
 
   prefs.end();
+
+  // O driver foi configurado antes da NVS estar disponível: reaplica a corrente
+  // que ficou salva do último ajuste.
+  applyRunCurrent();
 
   DEBUG_PRINT("Config load...OK");
 
@@ -943,7 +1276,9 @@ void setup() {
 Wire.begin(tonearmPin_SDA,tonearmPin_SCL); // SDA, SCL
 
 #if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
-  tonearm.initializeI2C(&Wire);
+  // O retorno era descartado: se a inicialização falhasse, nada indicava isso.
+  tdiag.initOk = tonearm.initializeI2C(&Wire);
+  DEBUG_PRINTF("MT6701 initializeI2C: %s\n", tdiag.initOk ? "OK" : "FALHOU");
 #elif (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV))
   tonearm.begin();
 #elif 0
@@ -960,14 +1295,91 @@ Wire.begin(tonearmPin_SDA,tonearmPin_SCL); // SDA, SCL
 void loop() {
   webSocket.loop();
 
-  if (motorStartupActive && (millis() - motorStartupTime >= 2000)) {
-    driver.rms_current(RMS_CURRENT_MA); // Volta para corrente de cruzeiro
-    motorStartupActive = false;
+  // Rede de segurança: se a partida emperrar (UART caiu, rampa não completou),
+  // o braço não pode ficar preso no ar para sempre esperando um evento que não
+  // vem. Passado o tempo limite, desce assim mesmo.
+  if (liftDescentPending &&
+      millis() - motorOnTime >= LIFT_DESCENT_FALLBACK_MS) {
+    DEBUG_PRINT("Partida nao concluiu no tempo esperado; descendo o braco.");
+    moveServo(posicaoLiftMin, tempoDescidaLigarMs, SERVO_HOLD_WHEN_DOWN);
+    posicaoLift = false;
+    liftDescentPending = false;
+  }
+
+  // Máquina de partida do motor.
+  switch (spinupState) {
+  case SPINUP_STANDSTILL:
+    if (millis() - spinupTime >= STEALTH_STANDSTILL_MS) {
+      startRampTo(targetRPM, SPINUP_RAMP_S);
+      spinupState = SPINUP_RAMP;
+    }
+    break;
+
+  case SPINUP_RAMP:
+    if (!isRamping) {
+      // Na rotação: sai do SpreadCycle (barulhento) e volta para o StealthChop,
+      // ainda na corrente de pico enquanto o prato estabiliza.
+      driver.en_spreadCycle(false);
+      // Agora sim a agulha pode descer, com o prato já na velocidade final.
+      if (liftDescentPending) {
+        moveServo(posicaoLiftMin, tempoDescidaLigarMs, SERVO_HOLD_WHEN_DOWN);
+        posicaoLift = false;
+        liftDescentPending = false;
+      }
+      spinupState = SPINUP_SETTLE;
+      spinupTime = millis();
+    }
+    break;
+
+  case SPINUP_SETTLE:
+    if (millis() - spinupTime >= SPINUP_SETTLE_MS) {
+      taperCurrentMa = startCurrentMa;
+      spinupState = SPINUP_TAPER;
+      spinupTime = millis();
+    }
+    break;
+
+  case SPINUP_TAPER:
+    // Descida em degraus de 25 mA a cada 60 ms. Cortar de 1000 para 700 de uma
+    // vez dá um degrau de torque que se ouve no disco; assim a transição some.
+    if (millis() - spinupTime >= TAPER_STEP_MS) {
+      spinupTime = millis();
+      if (taperCurrentMa <= runCurrentMa + TAPER_STEP_MA) {
+        applyRunCurrent();
+        spinupState = SPINUP_IDLE;
+        DEBUG_PRINTF("Partida concluida: corrente de cruzeiro %u mA\n",
+                     runCurrentMa);
+      } else {
+        taperCurrentMa -= TAPER_STEP_MA;
+        driver.rms_current(taperCurrentMa, 1.0f);
+      }
+    }
+    break;
+
+  default:
+    break;
+  }
+
+  // Serviço da rampa de velocidade (antes isRamping era setado por
+  // startRampTo() e nunca consumido por ninguém — a rampa não existia).
+  if (isRamping && millis() - lastRampUpdate >= RAMP_INTERVAL_MS) {
+    lastRampUpdate += RAMP_INTERVAL_MS;
+    currentRPM += rampIncrementPerStep;
+
+    if ((rampIncrementPerStep >= 0 && currentRPM >= targetRPMSet) ||
+        (rampIncrementPerStep < 0 && currentRPM <= targetRPMSet)) {
+      currentRPM = targetRPMSet;
+      isRamping = false;
+      setRPM(currentRPM); // último passo com log
+    } else {
+      setRPM(currentRPM, false); // silencioso: são ~75 passos por partida
+    }
   }
 
   // Desliga o motor após o tempo de subida do servo (não-bloqueante)
   if (motorShutdownActive && (millis() - motorShutdownTime >= motorShutdownDelayMs)) {
     setRPM(0);
+    currentRPM = 0.0f;
     motorShutdownActive = false;
   }
 
@@ -1014,26 +1426,49 @@ void loop() {
     lastAngleRead = millis();
 
     float leitura;
-#if (defined(CONFIG_IDF_TARGET_ESP32C3) || defined(ARDUINO_ESP32C3_DEV))
-    leitura = tonearm.angleRead();
-#elif (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV))
+#if (defined(CONFIG_IDF_TARGET_ESP32S3) || defined(ARDUINO_ESP32S3_DEV))
     leitura = tonearm.getAngleDegrees();
+    bool leituraOk = true;
 #else
-    leitura = tonearm.angleRead();
+    bool leituraOk = readTonearmAngle(&leitura);
 #endif
 
-    if (!angleFilterReady) {
-      tonearmAngle = leitura;
-      angleFilterReady = true;
-    } else {
-      tonearmAngle += ANGLE_FILTER_ALPHA * (leitura - tonearmAngle);
+    // Numa falha de leitura o ângulo anterior é mantido. O que NÃO pode
+    // acontecer é a falha entrar no filtro como 0°, que era o que a
+    // angleRead() da biblioteca fazia.
+    if (leituraOk) {
+      if (!angleFilterReady) {
+        tonearmAngle = leitura;
+        angleFilterReady = true;
+      } else {
+        tonearmAngle += ANGLE_FILTER_ALPHA * (leitura - tonearmAngle);
+      }
     }
   }
 
   //DEBUG_PRINTF("angulo tonearm: %.1f\n", tonearmAngle); // Mantenha para
   // debug
 
-  if (!manualOperation) {
+  // Sensor mudo: a lógica AUTOMÁTICA não tem em que se basear, então o prato
+  // para. Em modo manual quem manda é o usuário — o sensor não decide nada, e
+  // derrubar o motor aqui só atrapalha (era o que estava acontecendo: com o
+  // MT6701 sem responder, ligar em manual desligava sozinho no mesmo instante).
+  static bool sensorFaultReported = false;
+  if (!tonearmSensorOk()) {
+    if (!sensorFaultReported) {
+      DEBUG_PRINTF("SENSOR MT6701 SEM RESPOSTA (erro Wire=%u, %lu falhas "
+                   "seguidas). Automatico suspenso; manual segue livre.\n",
+                   tdiag.lastError, (unsigned long)tdiag.consecutiveErrors);
+      sensorFaultReported = true;
+    }
+    if (motorLigado && !manualOperation)
+      toggleMotor(false);
+  } else if (sensorFaultReported) {
+    DEBUG_PRINT("Sensor MT6701 voltou a responder.");
+    sensorFaultReported = false;
+  }
+
+  if (!manualOperation && tonearmSensorOk()) {
     // Sempre resetar finalDisco quando o braço for levantado (> tonearmAngleMax)
     // Isso permite religar depois de um "fim de disco" se o usuário levantar e
     // abaixar novamente

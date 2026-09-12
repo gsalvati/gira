@@ -103,9 +103,27 @@
     </div>
 
     <div style="text-align:center; margin-top:30px;">
+      <button id="diagBtn" style="background:#555; color:white; border:none; padding:14px 28px; border-radius:8px; font-weight:600; cursor:pointer; margin-right:8px;" data-i18n="btn.diag">
+        🔍 SENSOR DIAGNOSTICS
+      </button>
       <button id="advancedBtn" style="background:#3498db; color:white; border:none; padding:14px 36px; border-radius:8px; font-weight:600; cursor:pointer;" data-i18n="btn.advanced">
         ⚙️ ADVANCED SETTINGS
       </button>
+    </div>
+  </div>
+
+  <div id="diagOverlay" hidden>
+    <div id="diagModal">
+      <div class="diag-head">
+        <h3 data-i18n="diag.title">MT6701 TONEARM SENSOR</h3>
+        <button id="diagClose" aria-label="Close">&times;</button>
+      </div>
+      <div id="diagVerdict" class="diag-verdict">…</div>
+      <div id="diagRows"></div>
+      <div class="diag-foot">
+        <label><input type="checkbox" id="diagAuto" checked> <span data-i18n="diag.auto">Auto-refresh (1s)</span></label>
+        <button id="diagRefresh" data-i18n="diag.refresh">Refresh</button>
+      </div>
     </div>
   </div>
 

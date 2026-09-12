@@ -341,3 +341,131 @@ window.onload = function() {
         window.location.href = '/config.html';
     });
 }
+// ===================== DIAGNÓSTICO DO SENSOR MT6701 =====================
+// Existe para responder uma pergunta específica: o ESP32 está mesmo lendo o
+// encoder? A biblioteca MT6701 devolve 0.0 quando a leitura I2C falha, sem
+// sinalizar erro, então "ângulo 0°" e "sensor mudo" eram indistinguíveis pela
+// interface. O firmware agora expõe o código de erro do barramento em /diag.
+const WIRE_ERR = {
+  0: 'OK',
+  1: 'buffer cheio',
+  2: 'NACK no endereço — nada respondeu',
+  3: 'NACK no dado',
+  4: 'erro no barramento',
+  5: 'timeout',
+  10: 'endereço respondeu mas não veio dado',
+};
+
+let diagTimer = null;
+
+function diagRow(k, v, cls) {
+  return '<div class="diag-row"><span class="k">' + k + '</span>' +
+         '<span class="v ' + (cls || '') + '">' + v + '</span></div>';
+}
+
+function renderDiag(d) {
+  const verdict = document.getElementById('diagVerdict');
+  const rows = document.getElementById('diagRows');
+
+  // O span é a variação do valor bruto nos últimos 2 s. Um sensor que responde
+  // no I2C mas está sem ímã (ou longe demais) devolve um valor fixo — é o caso
+  // que mais engana, porque a comunicação parece perfeita.
+  let cls, msg;
+  if (!d.ack) {
+    cls = 'bad';
+    msg = '✕ Nada responde no endereço 0x' + d.addr.toString(16).toUpperCase() +
+          '. Verifique SDA/SCL, o 3V3/GND e os pull-ups.';
+  } else if (!d.ok || d.consecErrors > 0) {
+    cls = 'bad';
+    msg = '✕ O chip responde, mas a leitura falha: ' +
+          (WIRE_ERR[d.err] || ('erro ' + d.err));
+  } else if (d.span === 0) {
+    cls = 'warn';
+    msg = '⚠ Comunicação OK, mas o valor não muda há 2 s. Se o braço se moveu ' +
+          'nesse tempo, o ímã está ausente, torto ou longe demais do chip.';
+  } else {
+    cls = 'ok';
+    msg = '✓ Sensor comunicando e o valor varia normalmente.';
+  }
+  verdict.className = 'diag-verdict ' + cls;
+  verdict.textContent = msg;
+
+  const errRate = d.reads ? (100 * d.errors / d.reads).toFixed(2) : '0.00';
+  const scan = d.i2cScan.length
+      ? d.i2cScan.map(a => '0x' + a.toString(16).toUpperCase().padStart(2, '0')).join(', ')
+      : 'nenhum dispositivo encontrado';
+
+  let h = '';
+  h += '<div class="diag-sec">COMUNICAÇÃO</div>';
+  h += diagRow('Endereço I2C', '0x' + d.addr.toString(16).toUpperCase(), '');
+  h += diagRow('Responde (ACK)', d.ack ? 'sim' : 'não', d.ack ? 'ok' : 'bad');
+  h += diagRow('initializeI2C()', d.initOk ? 'OK' : 'FALHOU', d.initOk ? 'ok' : 'bad');
+  h += diagRow('Último erro', WIRE_ERR[d.err] || ('código ' + d.err), d.err ? 'bad' : 'ok');
+  h += diagRow('Pinos SDA / SCL', 'GPIO ' + d.sda + ' / GPIO ' + d.scl, '');
+  h += diagRow('Varredura do barramento', scan, d.i2cScan.length ? '' : 'bad');
+
+  h += '<div class="diag-sec">LEITURA</div>';
+  h += diagRow('Valor bruto (0–16383)', d.raw, '');
+  h += diagRow('Ângulo cru', d.angleRaw.toFixed(2) + '°', '');
+  h += diagRow('Ângulo filtrado', d.angleFiltered.toFixed(2) + '°', '');
+  h += diagRow('Variação em 2 s', d.span + ' contagens', d.span === 0 ? 'warn' : '');
+  h += diagRow('Leituras / erros', d.reads + ' / ' + d.errors + ' (' + errRate + '%)',
+               d.errors ? 'bad' : 'ok');
+  h += diagRow('Falhas seguidas', d.consecErrors, d.consecErrors ? 'bad' : 'ok');
+  h += diagRow('Desde a última leitura boa',
+               d.sinceOkMs < 0 ? 'nunca leu' : d.sinceOkMs + ' ms',
+               d.sinceOkMs < 0 || d.sinceOkMs > 1000 ? 'bad' : 'ok');
+
+  h += '<div class="diag-sec">LIMIARES E ESTADO</div>';
+  h += diagRow('Faixa de tocada', d.tonearmMin.toFixed(1) + '° … ' + d.tonearmMax.toFixed(1) + '°', '');
+  h += diagRow('Motor ligado', d.motorLigado ? 'sim' : 'não', '');
+  h += diagRow('Modo', d.manualOp ? 'manual' : 'automático', '');
+  h += diagRow('Fim de disco travado', d.finalDisco ? 'sim' : 'não', d.finalDisco ? 'warn' : '');
+  h += diagRow('Uptime', d.uptimeS + ' s', '');
+
+  rows.innerHTML = h;
+}
+
+async function fetchDiag() {
+  try {
+    const r = await fetch('/diag', { cache: 'no-store' });
+    renderDiag(await r.json());
+  } catch (e) {
+    const verdict = document.getElementById('diagVerdict');
+    verdict.className = 'diag-verdict bad';
+    verdict.textContent = '✕ Sem resposta do toca-discos: ' + e.message;
+  }
+}
+
+function openDiag() {
+  document.getElementById('diagOverlay').hidden = false;
+  fetchDiag();
+  if (document.getElementById('diagAuto').checked) {
+    diagTimer = setInterval(fetchDiag, 1000);
+  }
+}
+
+function closeDiag() {
+  document.getElementById('diagOverlay').hidden = true;
+  clearInterval(diagTimer);
+  diagTimer = null;
+}
+
+window.addEventListener('load', () => {
+  const btn = document.getElementById('diagBtn');
+  if (!btn) return;
+
+  btn.addEventListener('click', openDiag);
+  document.getElementById('diagClose').addEventListener('click', closeDiag);
+  document.getElementById('diagRefresh').addEventListener('click', fetchDiag);
+  document.getElementById('diagOverlay').addEventListener('click', (e) => {
+    if (e.target.id === 'diagOverlay') closeDiag();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !document.getElementById('diagOverlay').hidden) closeDiag();
+  });
+  document.getElementById('diagAuto').addEventListener('change', (e) => {
+    clearInterval(diagTimer);
+    diagTimer = e.target.checked ? setInterval(fetchDiag, 1000) : null;
+  });
+});

@@ -2,270 +2,539 @@
 <html lang="en">
 
 <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title data-i18n="config.heading">Settings - GIRA</title>
-    <link rel="stylesheet" href="style.css">
-    <script src="i18n.js"></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title data-i18n="config.heading">Settings - GIRA</title>
+  <script src="i18n.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    :root {
+      --bg: #0a0a0a;
+      --card: #1a1a1a;
+      --line: #333;
+      --line-soft: #2a2a2a;
+      --fg: #fff;
+      --muted: #888;
+      --dim: #666;
+      --accent: #ff6a00;
+      --ok: #2ecc71;
+      --bad: #e74c3c;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: 'Inter', system-ui, sans-serif;
+      font-size: 14px;
+      /* deixa espaço para a barra fixa de salvar */
+      padding: 0 0 96px;
+    }
+
+    .wrap { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+
+    /* ---------- cabeçalho ---------- */
+    .top {
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; padding: 22px 0 18px;
+    }
+    .brand { display: flex; align-items: baseline; gap: 10px; }
+    .brand b { font-size: 1.5rem; font-weight: 700; letter-spacing: 3px; }
+    .brand span { font-size: .8rem; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
+
+    .langs { display: flex; gap: 6px; }
+    .langs button {
+      padding: 6px 11px; border-radius: 6px; border: 1px solid var(--line);
+      background: #111; color: var(--muted); cursor: pointer; font-size: .78rem;
+      font-family: inherit; transition: .15s;
+    }
+    .langs button:hover { border-color: #555; color: #ccc; }
+    .langs button.active { border-color: var(--accent); color: var(--accent); background: #1e1206; }
+
+    /* ---------- cartões ---------- */
+    .card {
+      background: var(--card); border: 1px solid var(--line);
+      border-radius: 12px; padding: 18px; margin-bottom: 16px;
+    }
+    .card > h3 {
+      margin: 0 0 4px; font-size: .8rem; font-weight: 600;
+      letter-spacing: 1.5px; color: var(--muted); text-transform: uppercase;
+    }
+    .card > .hint { margin: 0 0 4px; color: var(--dim); font-size: .84rem; line-height: 1.5; }
+
+    /* ---------- uma linha de ajuste ---------- */
+    .field { padding: 16px 0; border-bottom: 1px solid var(--line-soft); }
+    .field:last-child { border-bottom: none; padding-bottom: 4px; }
+
+    .field-head {
+      display: flex; align-items: baseline; justify-content: space-between;
+      gap: 12px; margin-bottom: 3px;
+    }
+    .field-head label { font-weight: 600; font-size: .95rem; }
+    .field-head .var { font-size: .72rem; color: #555; font-family: ui-monospace, Menlo, monospace; }
+    .field .desc { color: var(--dim); font-size: .82rem; line-height: 1.45; margin: 0 0 11px; }
+
+    .field-ctl { display: flex; align-items: center; gap: 14px; }
+    .field-ctl input[type=range] { flex: 1; min-width: 0; }
+
+    .num {
+      display: flex; align-items: center; gap: 4px;
+      background: #111; border: 1px solid var(--line); border-radius: 8px;
+      padding: 7px 10px; flex-shrink: 0;
+    }
+    .num input {
+      width: 60px; background: none; border: none; color: var(--fg);
+      font: 600 .95rem ui-monospace, Menlo, monospace; text-align: right;
+      padding: 0; -moz-appearance: textfield;
+    }
+    .num input:focus { outline: none; }
+    .num input::-webkit-outer-spin-button,
+    .num input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .num .unit { color: var(--dim); font-size: .8rem; }
+    .num.invalid { border-color: var(--bad); }
+
+    input[type=range] {
+      -webkit-appearance: none; appearance: none;
+      height: 4px; border-radius: 2px; background: #333; outline: none;
+    }
+    input[type=range]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none;
+      width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent); cursor: pointer; border: none;
+    }
+    input[type=range]::-moz-range-thumb {
+      width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent); cursor: pointer; border: none;
+    }
+
+    /* ---------- faixa visual ---------- */
+    /* Os nomes liftMax/liftMin confundem porque "Max" é o número MENOR.
+       Mostrar as duas posições na mesma régua torna a relação óbvia. */
+    .scale { margin-top: 6px; }
+    .scale-track {
+      position: relative; height: 34px; background: #111;
+      border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+    }
+    .scale-band { position: absolute; top: 0; bottom: 0; background: rgba(255,106,0,.16); }
+    .scale-band.bad { background: rgba(231,76,60,.18); }
+    .scale-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+    .scale-live { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
+    .scale-live::after {
+      content: ''; position: absolute; top: -1px; left: -3px;
+      border-left: 4px solid transparent; border-right: 4px solid transparent;
+      border-top: 6px solid #fff;
+    }
+    .scale-legend {
+      display: flex; justify-content: space-between;
+      font-size: .72rem; color: #555; margin-top: 5px;
+    }
+    .scale-cap { font-size: .78rem; color: var(--dim); margin-top: 7px; line-height: 1.45; }
+    .scale-cap .live { color: #fff; font-weight: 600; }
+
+    /* ---------- avisos ---------- */
+    .warn {
+      display: flex; gap: 9px; align-items: flex-start;
+      background: rgba(231,76,60,.12); border: 1px solid rgba(231,76,60,.4);
+      color: #ff9d92; border-radius: 8px; padding: 10px 12px;
+      font-size: .84rem; line-height: 1.45; margin-top: 14px;
+    }
+    .warn[hidden] { display: none !important; }
+
+    /* ---------- arquivos ---------- */
+    .files { list-style: none; margin: 0; padding: 0; }
+    .files li {
+      display: flex; justify-content: space-between; gap: 12px;
+      padding: 8px 0; border-bottom: 1px solid var(--line-soft); font-size: .86rem;
+    }
+    .files li:last-child { border-bottom: none; }
+    .files .sz { color: var(--dim); font-family: ui-monospace, Menlo, monospace; flex-shrink: 0; }
+    .upload { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
+    .upload input[type=file] { flex: 1; min-width: 180px; font-size: .82rem; color: var(--muted); }
+
+    /* ---------- botões ---------- */
+    .btn {
+      border: none; border-radius: 8px; padding: 11px 22px;
+      font: 600 .88rem 'Inter', system-ui, sans-serif;
+      cursor: pointer; transition: .15s; white-space: nowrap;
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #ff7d1f; }
+    .btn-primary:disabled { background: #3a2413; color: #7a5636; cursor: not-allowed; }
+    .btn-ghost { background: #222; color: #ccc; border: 1px solid var(--line); }
+    .btn-ghost:hover { border-color: #555; color: #fff; }
+    .btn-green { background: var(--ok); color: #fff; }
+
+    /* ---------- barra fixa de salvar ---------- */
+    .savebar {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+      background: rgba(16,16,16,.96); border-top: 1px solid var(--line);
+      backdrop-filter: blur(8px);
+    }
+    .savebar-in {
+      max-width: 760px; margin: 0 auto; padding: 12px 16px;
+      display: flex; align-items: center; gap: 12px;
+    }
+    .savebar .msg { flex: 1; font-size: .84rem; color: var(--dim); min-width: 0; }
+    .savebar .msg.ok { color: var(--ok); }
+    .savebar .msg.bad { color: var(--bad); }
+    .savebar .msg.dirty { color: var(--accent); }
+
+    /* Em tela estreita o slider e o valor ainda cabem lado a lado; é só o campo
+       que precisa encolher. Empilhar deixava o número solto acima do slider. */
+    @media (max-width: 560px) {
+      .field-ctl { gap: 10px; }
+      .num { padding: 7px 8px; }
+      .num input { width: 46px; font-size: .88rem; }
+      .savebar-in { flex-wrap: wrap; }
+      .savebar .msg { flex-basis: 100%; order: -1; }
+      .btn { padding: 11px 16px; }
+    }
+  </style>
 </head>
 
 <body>
-    <!-- Header: title + language switcher -->
-    <div style="display:flex; justify-content:center; align-items:center; gap:16px; flex-wrap:wrap; margin-bottom:4px; padding:0 16px;">
-        <h1 style="margin:0;" data-i18n="config.heading">Settings - GIRA</h1>
-        <div id="langSwitcher" style="display:flex; gap:6px;">
-            <button class="lang-btn" data-lang="en" onclick="setLang('en')"
-                style="padding:5px 11px; border-radius:6px; border:1px solid #333; background:#111; cursor:pointer; font-size:0.8rem; transition:0.2s;">
-                🇺🇸 EN
-            </button>
-            <button class="lang-btn" data-lang="pt" onclick="setLang('pt')"
-                style="padding:5px 11px; border-radius:6px; border:1px solid #333; background:#111; cursor:pointer; font-size:0.8rem; transition:0.2s;">
-                🇧🇷 PT
-            </button>
-            <button class="lang-btn" data-lang="es" onclick="setLang('es')"
-                style="padding:5px 11px; border-radius:6px; border:1px solid #333; background:#111; cursor:pointer; font-size:0.8rem; transition:0.2s;">
-                🇪🇸 ES
-            </button>
-        </div>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">
+        <b>GIRA</b><span data-i18n="config.subtitle">Settings</span>
+      </div>
+      <div class="langs" id="langSwitcher">
+        <button class="lang-btn" data-lang="en" onclick="setLang('en')">🇺🇸 EN</button>
+        <button class="lang-btn" data-lang="pt" onclick="setLang('pt')">🇧🇷 PT</button>
+        <button class="lang-btn" data-lang="es" onclick="setLang('es')">🇪🇸 ES</button>
+      </div>
     </div>
 
-    <div style="max-width:1000px; margin:0 auto; display:flex; gap:20px; align-items:flex-start;">
-        <!-- Vertical Tabs -->
-        <div id="configTabs" style="width:160px; background:transparent; display:flex; flex-direction:column; gap:8px;">
-            <button class="tabBtn active" data-section="liftSection"    style="padding:12px; border-radius:8px; background:#222; color:#fff; border:1px solid #333; text-align:left;" data-i18n="tab.lift">Lift</button>
-            <button class="tabBtn"        data-section="tonearmSection" style="padding:12px; border-radius:8px; background:#111; color:#ddd; border:1px solid #222; text-align:left;" data-i18n="tab.tonearm">Tonearm</button>
-            <button class="tabBtn"        data-section="timingSection"  style="padding:12px; border-radius:8px; background:#111; color:#ddd; border:1px solid #222; text-align:left;" data-i18n="tab.timing">Timing</button>
-            <button class="tabBtn"        data-section="filesSection"   style="padding:12px; border-radius:8px; background:#111; color:#ddd; border:1px solid #222; text-align:left;" data-i18n="tab.files">Files</button>
-            <button class="tabBtn"        data-section="allSections"    style="padding:12px; border-radius:8px; background:#111; color:#ddd; border:1px solid #222; text-align:left;" data-i18n="tab.showall">Show All</button>
+    <!-- ===================== LIFT ===================== -->
+    <div class="card">
+      <h3 data-i18n="lift.title">Lift (Servo)</h3>
+      <p class="hint" data-i18n="lift.hint2">The two positions the servo moves the arm lift between.</p>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="liftMax" data-i18n="lift.raised2">Arm raised</label>
+          <span class="var">liftMax</span>
         </div>
-
-        <!-- Sections container -->
-        <div style="flex:1;">
-            <div id="liftSection" class="configSection" style="background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:18px;">
-                <h3 style="margin-top:0;" data-i18n="lift.title">Lift (Servo)</h3>
-                <p style="color:#aaa; margin:6px 0 12px 0;" data-i18n="lift.hint">Use the slider to adjust visually; fine-tune with the number field.</p>
-
-                <label style="display:block; color:#ccc;">
-                    <span data-i18n="lift.raised">Raised (liftMax):</span> <span id="liftMaxDisplay">80.0</span>°
-                </label>
-                <input type="range" id="liftMaxRange" min="0" max="180" step="0.1" value="80.0" style="width:100%;">
-                <input type="number" id="liftMax" step="0.1" value="80.0" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-
-                <hr style="border-color:#2a2a2a; margin:12px 0;">
-
-                <label style="display:block; color:#ccc;">
-                    <span data-i18n="lift.lowered">Lowered (liftMin):</span> <span id="liftMinDisplay">120.0</span>°
-                </label>
-                <input type="range" id="liftMinRange" min="0" max="180" step="0.1" value="120.0" style="width:100%;">
-                <input type="number" id="liftMin" step="0.1" value="120.0" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-            </div>
-
-            <div id="tonearmSection" class="configSection" style="display:none; margin-top:16px; background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:18px;">
-                <h3 style="margin-top:0;" data-i18n="tonearm.title">Tonearm</h3>
-                <p style="color:#aaa; margin:6px 0 12px 0;" data-i18n="tonearm.hint">Set the angle limits that control motor on/off.</p>
-
-                <label style="display:block; color:#ccc;">
-                    <span data-i18n="tonearm.max">Max angle (vertical):</span> <span id="tonearmMaxDisplay">160.0</span>°
-                </label>
-                <input type="range" id="tonearmMaxRange" min="130" max="179" step="0.1" value="160.0" style="width:100%;">
-                <input type="number" id="tonearmMax" step="0.1" min="0" max="180" value="160.0" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-
-                <hr style="border-color:#2a2a2a; margin:12px 0;">
-
-                <label style="display:block; color:#ccc;">
-                    <span data-i18n="tonearm.min">Min angle (center):</span> <span id="tonearmMinDisplay">125.0</span>°
-                </label>
-                <input type="range" id="tonearmMinRange" min="90" max="160" step="0.1" value="125.0" style="width:100%;">
-                <input type="number" id="tonearmMin" step="0.1" min="0" max="180" value="125.0" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-            </div>
-
-            <div id="timingSection" class="configSection" style="display:none; margin-top:16px; background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:18px;">
-                <h3 style="margin-top:0;" data-i18n="timing.title">Timing &amp; Debounce</h3>
-                <p style="color:#aaa; margin:6px 0 12px 0;" data-i18n="timing.hint">Timing controls that affect automatic behavior.</p>
-
-                <label style="display:block; color:#ccc;">
-                    <span data-i18n="timing.debounce">Debounce (s):</span> <span id="debounceDisplay">2.0</span>s
-                </label>
-                <input type="range" id="debounceRange" min="0.5" max="10" step="0.1" value="2.0" style="width:100%;">
-                <input type="number" id="debounceSec" step="0.1" min="0.5" max="10" value="2.0" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-
-                <hr style="border-color:#2a2a2a; margin:12px 0;">
-
-                <label style="display:block; color:#ccc;">
-                    <span data-i18n="timing.rise">Rise time (ms):</span> <span id="tempoSubidaDisplay">2400</span>
-                </label>
-                <input type="range" id="tempoSubidaRange" min="0" max="5000" step="100" value="2400" style="width:100%;">
-                <input type="number" id="tempoSubida" step="1" min="0" value="2400" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-
-                <label style="display:block; color:#ccc; margin-top:10px;">
-                    <span data-i18n="timing.fall">Fall time (ms):</span> <span id="tempoDescidaDisplay">1200</span>
-                </label>
-                <input type="range" id="tempoDescidaRange" min="0" max="5000" step="100" value="1200" style="width:100%;">
-                <input type="number" id="tempoDescida" step="1" min="0" value="1200" style="width:100%; margin-top:8px; background:#111; color:#fff; border:1px solid #333; padding:6px; border-radius:6px;">
-            </div>
-
-            <div id="filesSection" class="configSection" style="display:none; margin-top:16px; background:#1a1a1a; border:1px solid #333; border-radius:12px; padding:18px;">
-                <h3 style="margin-top:0;" data-i18n="files.title">File Manager (LittleFS)</h3>
-                <div id="fileList" style="background:#1a1a1a; padding:10px; border-radius:5px; text-align:left; max-width:100%;">
-                    <p data-i18n="files.loading">Loading files...</p>
-                </div>
-                <br>
-                <div style="background:#1a1a1a; padding:10px; border-radius:5px; text-align:center;">
-                    <input type="file" id="fileInput" style="margin-bottom:10px;">
-                    <br>
-                    <button class="btn" style="background:#2ecc71; color:white; padding:10px 20px; font-size:16px; margin-top:8px;" onclick="uploadFile()" data-i18n="files.upload_btn">UPLOAD FILE</button>
-                    <p id="uploadStatus"></p>
-                </div>
-            </div>
-
-            <div style="display:flex; gap:12px; margin-top:18px;">
-                <button class="btn btn-config" onclick="salvar()" style="flex:1;" data-i18n="btn.save">SAVE SETTINGS</button>
-                <button class="btn" style="background:#444; color:white; padding:10px 16px; border-radius:8px;" onclick="location.href='/'" data-i18n="btn.back">BACK</button>
-            </div>
+        <p class="desc" data-i18n="lift.raised_desc">Resting position, stylus off the record.</p>
+        <div class="field-ctl">
+          <input type="range" id="liftMaxRange" min="0" max="180" step="0.5" value="80">
+          <div class="num"><input type="number" id="liftMax" step="0.1" min="0" max="180" value="80"><span class="unit">°</span></div>
         </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="liftMin" data-i18n="lift.lowered2">Arm lowered</label>
+          <span class="var">liftMin</span>
+        </div>
+        <p class="desc" data-i18n="lift.lowered_desc">Playing position, stylus in the groove.</p>
+        <div class="field-ctl">
+          <input type="range" id="liftMinRange" min="0" max="180" step="0.5" value="120">
+          <div class="num"><input type="number" id="liftMin" step="0.1" min="0" max="180" value="120"><span class="unit">°</span></div>
+        </div>
+      </div>
+
+      <div class="scale">
+        <div class="scale-track">
+          <div class="scale-band" id="liftBand"></div>
+          <div class="scale-mark" id="liftMarkA"></div>
+          <div class="scale-mark" id="liftMarkB"></div>
+        </div>
+        <div class="scale-legend"><span>0°</span><span>90°</span><span>180°</span></div>
+        <p class="scale-cap" id="liftCap"></p>
+      </div>
+
+      <div class="warn" id="liftWarn" hidden><span>⚠</span><span data-i18n="warn.lift">"Arm raised" must be a smaller angle than "Arm lowered".</span></div>
     </div>
 
-    <hr style="border-color:#2a2a2a; margin:0 auto; max-width:80%;">
-    <br>
-    <button class="btn" style="background:#1a1a2e; color:#aaa; border:1px solid #333;"
-        onclick="location.href='/wifi.html'" data-i18n="btn.wifi">⚙️ CHANGE WIFI NETWORK</button>
-    <p id="status"></p>
+    <!-- ===================== BRAÇO ===================== -->
+    <div class="card">
+      <h3 data-i18n="tonearm.title">Tonearm</h3>
+      <p class="hint" data-i18n="tonearm.hint2">Angles read from the MT6701 sensor that start and stop the platter automatically.</p>
 
-    <script>
-        function bindRangeNumber(rangeId, numId, displayId, fmt) {
-            const range = document.getElementById(rangeId);
-            const num = document.getElementById(numId);
-            const disp = document.getElementById(displayId);
-            if (!range || !num || !disp) return;
-            const updateDisplay = (v) => { disp.innerText = (fmt ? fmt(v) : v); };
-            range.addEventListener('input', () => { num.value = range.value; updateDisplay(range.value); });
-            num.addEventListener('input', () => { range.value = num.value; updateDisplay(num.value); });
-            updateDisplay(num.value);
-        }
+      <div class="field">
+        <div class="field-head">
+          <label for="tonearmMax" data-i18n="tonearm.max2">Rest / lifted</label>
+          <span class="var">tonearmMax</span>
+        </div>
+        <p class="desc" data-i18n="tonearm.max_desc">Above this angle the arm counts as parked and the motor stops.</p>
+        <div class="field-ctl">
+          <input type="range" id="tonearmMaxRange" min="0" max="180" step="0.5" value="160">
+          <div class="num"><input type="number" id="tonearmMax" step="0.1" min="0" max="180" value="160"><span class="unit">°</span></div>
+        </div>
+      </div>
 
-        function fetchAndPopulate() {
-            fetch('/get_config').then(r => r.json()).then(data => {
-                if (data.liftMax !== undefined) {
-                    document.getElementById('liftMax').value = data.liftMax;
-                    document.getElementById('liftMaxRange').value = data.liftMax;
-                    document.getElementById('liftMaxDisplay').innerText = data.liftMax;
-                }
-                if (data.liftMin !== undefined) {
-                    document.getElementById('liftMin').value = data.liftMin;
-                    document.getElementById('liftMinRange').value = data.liftMin;
-                    document.getElementById('liftMinDisplay').innerText = data.liftMin;
-                }
-                if (data.tonearmMax !== undefined) {
-                    document.getElementById('tonearmMax').value = data.tonearmMax;
-                    document.getElementById('tonearmMaxRange').value = data.tonearmMax;
-                    document.getElementById('tonearmMaxDisplay').innerText = data.tonearmMax;
-                }
-                if (data.tonearmMin !== undefined) {
-                    document.getElementById('tonearmMin').value = data.tonearmMin;
-                    document.getElementById('tonearmMinRange').value = data.tonearmMin;
-                    document.getElementById('tonearmMinDisplay').innerText = data.tonearmMin;
-                }
-                if (data.debounceSec !== undefined) {
-                    document.getElementById('debounceSec').value = data.debounceSec;
-                    document.getElementById('debounceRange').value = data.debounceSec;
-                    document.getElementById('debounceDisplay').innerText = data.debounceSec;
-                }
-                if (data.tempoSubida !== undefined) {
-                    document.getElementById('tempoSubida').value = data.tempoSubida;
-                    document.getElementById('tempoSubidaRange').value = data.tempoSubida;
-                    document.getElementById('tempoSubidaDisplay').innerText = data.tempoSubida;
-                }
-                if (data.tempoDescida !== undefined) {
-                    document.getElementById('tempoDescida').value = data.tempoDescida;
-                    document.getElementById('tempoDescidaRange').value = data.tempoDescida;
-                    document.getElementById('tempoDescidaDisplay').innerText = data.tempoDescida;
-                }
-            }).catch(e => console.warn('Error fetching config', e));
-        }
+      <div class="field">
+        <div class="field-head">
+          <label for="tonearmMin" data-i18n="tonearm.min2">End of record</label>
+          <span class="var">tonearmMin</span>
+        </div>
+        <p class="desc" data-i18n="tonearm.min_desc">Below this angle the record is over: the arm lifts and the motor stops.</p>
+        <div class="field-ctl">
+          <input type="range" id="tonearmMinRange" min="0" max="180" step="0.5" value="125">
+          <div class="num"><input type="number" id="tonearmMin" step="0.1" min="0" max="180" value="125"><span class="unit">°</span></div>
+        </div>
+      </div>
 
-        function salvar() {
-            const liftMax    = document.getElementById("liftMax").value;
-            const liftMin    = document.getElementById("liftMin").value;
-            const tonearmMax = document.getElementById("tonearmMax").value;
-            const tonearmMin = document.getElementById("tonearmMin").value;
-            const debounceSec  = document.getElementById("debounceSec").value;
-            const tempoSubida  = document.getElementById("tempoSubida").value;
-            const tempoDescida = document.getElementById("tempoDescida").value;
-            fetch("/salvar?liftMax=" + liftMax + "&liftMin=" + liftMin +
-                  "&tonearmMax=" + tonearmMax + "&tonearmMin=" + tonearmMin +
-                  "&debounce=" + debounceSec +
-                  "&tempoSubida=" + tempoSubida + "&tempoDescida=" + tempoDescida)
-                .then(r => r.text()).then(txt => {
-                    document.getElementById("status").innerText = txt;
-                    fetchAndPopulate();
-                });
-        }
+      <div class="scale">
+        <div class="scale-track">
+          <div class="scale-band" id="armBand"></div>
+          <div class="scale-mark" id="armMarkA"></div>
+          <div class="scale-mark" id="armMarkB"></div>
+          <div class="scale-live" id="armLive" hidden></div>
+        </div>
+        <div class="scale-legend"><span>0°</span><span>90°</span><span>180°</span></div>
+        <p class="scale-cap" id="armCap"></p>
+      </div>
 
-        function loadFiles() {
-            fetch("/list").then(r => r.json()).then(files => {
-                let html = "<ul style=\"list-style:none; padding:0;\">";
-                if (files.length === 0) html += "<li>" + t('files.none') + "</li>";
-                files.forEach(f => {
-                    html += `<li>📄 <b>${f.name}</b> (${(f.size / 1024).toFixed(2)} KB)</li>`;
-                });
-                html += "</ul>";
-                document.getElementById("fileList").innerHTML = html;
-            }).catch(() => {
-                document.getElementById("fileList").innerHTML = "<p>" + t('files.error') + "</p>";
-            });
-        }
+      <div class="warn" id="armWarn" hidden><span>⚠</span><span data-i18n="warn.arm">"End of record" must be a smaller angle than "Rest / lifted".</span></div>
+    </div>
 
-        function uploadFile() {
-            const input = document.getElementById("fileInput");
-            if (input.files.length === 0) return;
-            const file = input.files[0];
-            const data = new FormData();
-            data.append("file", file, "/" + file.name);
-            document.getElementById("uploadStatus").innerText = t('files.uploading');
-            fetch("/upload", { method: "POST", body: data }).then(r => {
-                if (r.ok) {
-                    document.getElementById("uploadStatus").innerText = t('files.uploaded');
-                    loadFiles();
-                } else {
-                    document.getElementById("uploadStatus").innerText = t('files.upload_error');
-                }
-            });
-        }
+    <!-- ===================== TEMPOS ===================== -->
+    <div class="card">
+      <h3 data-i18n="timing.title">Timing &amp; Debounce</h3>
+      <p class="hint" data-i18n="timing.hint2">How long each automatic movement takes.</p>
 
-        function showSection(name) {
-            const sections = ['liftSection','tonearmSection','timingSection','filesSection'];
-            if (name === 'allSections') {
-                sections.forEach(s => { const el = document.getElementById(s); if (el) el.style.display = ''; });
-            } else {
-                sections.forEach(s => { const el = document.getElementById(s); if (el) el.style.display = (s === name) ? '' : 'none'; });
-            }
-            document.querySelectorAll('#configTabs .tabBtn').forEach(btn => {
-                if (btn.dataset.section === name) {
-                    btn.classList.add('active'); btn.style.background = '#222'; btn.style.color = '#fff';
-                } else {
-                    btn.classList.remove('active'); btn.style.background = '#111'; btn.style.color = '#ddd';
-                }
-            });
-        }
+      <div class="field">
+        <div class="field-head">
+          <label for="debounceSec" data-i18n="timing.debounce2">Start delay</label>
+          <span class="var">debounce</span>
+        </div>
+        <p class="desc" data-i18n="timing.debounce_desc">How long the arm must stay over the record before the platter starts. Avoids starting while you are still positioning it.</p>
+        <div class="field-ctl">
+          <input type="range" id="debounceRange" min="0.5" max="10" step="0.1" value="2">
+          <div class="num"><input type="number" id="debounceSec" step="0.1" min="0.5" max="10" value="2"><span class="unit">s</span></div>
+        </div>
+      </div>
 
-        document.querySelectorAll('#configTabs .tabBtn').forEach(btn => {
-            btn.addEventListener('click', () => showSection(btn.dataset.section));
+      <div class="field">
+        <div class="field-head">
+          <label for="tempoDescida" data-i18n="timing.fall2">Lowering time</label>
+          <span class="var">tempoDescida</span>
+        </div>
+        <p class="desc" data-i18n="timing.fall_desc">How long the stylus takes to reach the record. Slower is gentler on the tip.</p>
+        <div class="field-ctl">
+          <input type="range" id="tempoDescidaRange" min="0" max="5000" step="50" value="1200">
+          <div class="num"><input type="number" id="tempoDescida" step="10" min="0" max="5000" value="1200"><span class="unit">ms</span></div>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-head">
+          <label for="tempoSubida" data-i18n="timing.rise2">Lifting time</label>
+          <span class="var">tempoSubida</span>
+        </div>
+        <p class="desc" data-i18n="timing.rise_desc">How long the arm takes to lift at the end. The platter only stops after this.</p>
+        <div class="field-ctl">
+          <input type="range" id="tempoSubidaRange" min="0" max="5000" step="50" value="2400">
+          <div class="num"><input type="number" id="tempoSubida" step="10" min="0" max="5000" value="2400"><span class="unit">ms</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================== ARQUIVOS ===================== -->
+    <div class="card">
+      <h3 data-i18n="files.title">File Manager (LittleFS)</h3>
+      <p class="hint" data-i18n="files.hint">Files served by the turntable's web interface.</p>
+      <ul class="files" id="fileList"><li data-i18n="files.loading">Loading files...</li></ul>
+      <div class="upload">
+        <input type="file" id="fileInput">
+        <button class="btn btn-green" onclick="uploadFile()" data-i18n="files.upload_btn">UPLOAD FILE</button>
+      </div>
+      <p class="scale-cap" id="uploadStatus"></p>
+    </div>
+
+    <!-- ===================== REDE ===================== -->
+    <div class="card">
+      <h3 data-i18n="net.title">Network</h3>
+      <p class="hint" data-i18n="net.hint">Changing the network restarts the turntable.</p>
+      <button class="btn btn-ghost" onclick="location.href='/wifi.html'" data-i18n="btn.wifi">⚙️ CHANGE WIFI NETWORK</button>
+    </div>
+  </div>
+
+  <div class="savebar">
+    <div class="savebar-in">
+      <span class="msg" id="status"></span>
+      <button class="btn btn-ghost" onclick="location.href='/'" data-i18n="btn.back">BACK</button>
+      <button class="btn btn-primary" id="saveBtn" onclick="salvar()" data-i18n="btn.save">SAVE SETTINGS</button>
+    </div>
+  </div>
+
+  <script>
+    // Cada ajuste é um par slider + campo numérico apontando para o mesmo valor.
+    // A fonte da verdade é o campo numérico; o slider é só uma forma de mexer
+    // nele. Antes os dois eram controles separados empilhados, ocupando o dobro
+    // de espaço e sem deixar claro que eram a mesma coisa.
+    // O id do slider é declarado, não derivado do id do campo: o do debounce é
+    // 'debounceRange' e não 'debounceSecRange', e derivar quebrava tudo.
+    const FIELDS = [
+      { id: 'liftMax',      range: 'liftMaxRange',      dec: 1 },
+      { id: 'liftMin',      range: 'liftMinRange',      dec: 1 },
+      { id: 'tonearmMax',   range: 'tonearmMaxRange',   dec: 1 },
+      { id: 'tonearmMin',   range: 'tonearmMinRange',   dec: 1 },
+      { id: 'debounceSec',  range: 'debounceRange',     dec: 1 },
+      { id: 'tempoDescida', range: 'tempoDescidaRange', dec: 0 },
+      { id: 'tempoSubida',  range: 'tempoSubidaRange',  dec: 0 },
+    ];
+
+    const $ = (id) => document.getElementById(id);
+    const val = (id) => parseFloat($(id).value);
+    let saved = {};      // último estado confirmado pelo firmware
+    let liveTimer = null;
+
+    function pct(deg) { return Math.max(0, Math.min(100, (deg / 180) * 100)); }
+
+    // Desenha as duas posições na régua de 0–180°, com a faixa entre elas.
+    function paintScale(bandId, aId, bId, capId, lo, hi, capText) {
+      const ok = lo < hi;
+      const band = $(bandId);
+      band.style.left = pct(Math.min(lo, hi)) + '%';
+      band.style.width = Math.abs(pct(hi) - pct(lo)) + '%';
+      band.classList.toggle('bad', !ok);
+      $(aId).style.left = pct(lo) + '%';
+      $(bId).style.left = pct(hi) + '%';
+      $(capId).innerHTML = capText;
+    }
+
+    function refresh() {
+      const liftMax = val('liftMax'), liftMin = val('liftMin');
+      const armMax = val('tonearmMax'), armMin = val('tonearmMin');
+
+      paintScale('liftBand', 'liftMarkA', 'liftMarkB', 'liftCap', liftMax, liftMin,
+        t('scale.lift', { a: liftMax.toFixed(1), b: liftMin.toFixed(1),
+                          d: Math.abs(liftMin - liftMax).toFixed(1) }));
+
+      paintScale('armBand', 'armMarkA', 'armMarkB', 'armCap', armMin, armMax,
+        t('scale.arm', { a: armMin.toFixed(1), b: armMax.toFixed(1) }));
+
+      // As mesmas regras que o firmware aplica em /salvar. Melhor mostrar aqui
+      // do que devolver "Valores inválidos" depois de clicar em salvar.
+      const liftBad = !(liftMax < liftMin);
+      const armBad = !(armMin < armMax);
+      $('liftWarn').hidden = !liftBad;
+      $('armWarn').hidden = !armBad;
+      ['liftMax', 'liftMin'].forEach(id => $(id).parentElement.classList.toggle('invalid', liftBad));
+      ['tonearmMax', 'tonearmMin'].forEach(id => $(id).parentElement.classList.toggle('invalid', armBad));
+
+      const dirty = FIELDS.some(f => saved[f.id] !== undefined &&
+                                     Math.abs(saved[f.id] - val(f.id)) > 1e-6);
+      $('saveBtn').disabled = liftBad || armBad;
+
+      const msg = $('status');
+      if (liftBad || armBad) { msg.className = 'msg bad'; msg.textContent = t('status.invalid'); }
+      else if (dirty)        { msg.className = 'msg dirty'; msg.textContent = t('status.unsaved'); }
+      else if (msg.className !== 'msg ok') { msg.className = 'msg'; msg.textContent = ''; }
+    }
+
+    function bind(f) {
+      const num = $(f.id), range = $(f.range);
+      const sync = (src, dst) => {
+        dst.value = src.value;
+        refresh();
+      };
+      range.addEventListener('input', () => sync(range, num));
+      num.addEventListener('input', () => { range.value = num.value; refresh(); });
+      // Só normaliza as casas decimais ao sair do campo — fazer isso a cada
+      // tecla atrapalha quem está digitando.
+      num.addEventListener('change', () => {
+        const v = parseFloat(num.value);
+        if (!isNaN(v)) { num.value = v.toFixed(f.dec); range.value = v; }
+        refresh();
+      });
+    }
+
+    function fetchAndPopulate() {
+      return fetch('/get_config', { cache: 'no-store' }).then(r => r.json()).then(data => {
+        const map = { liftMax: 'liftMax', liftMin: 'liftMin', tonearmMax: 'tonearmMax',
+                      tonearmMin: 'tonearmMin', debounceSec: 'debounceSec',
+                      tempoDescida: 'tempoDescida', tempoSubida: 'tempoSubida' };
+        FIELDS.forEach(f => {
+          const v = data[map[f.id]];
+          if (v === undefined) return;
+          $(f.id).value = parseFloat(v).toFixed(f.dec);
+          $(f.range).value = v;
+          saved[f.id] = parseFloat(v);
         });
+        refresh();
+      }).catch(e => {
+        const m = $('status'); m.className = 'msg bad'; m.textContent = t('status.offline');
+      });
+    }
 
-        (function initConfigUI() {
-            bindRangeNumber('liftMaxRange',    'liftMax',    'liftMaxDisplay',    (v) => parseFloat(v).toFixed(1));
-            bindRangeNumber('liftMinRange',    'liftMin',    'liftMinDisplay',    (v) => parseFloat(v).toFixed(1));
-            bindRangeNumber('tonearmMaxRange', 'tonearmMax', 'tonearmMaxDisplay', (v) => parseFloat(v).toFixed(1));
-            bindRangeNumber('tonearmMinRange', 'tonearmMin', 'tonearmMinDisplay', (v) => parseFloat(v).toFixed(1));
-            bindRangeNumber('debounceRange',   'debounceSec','debounceDisplay',   (v) => parseFloat(v).toFixed(1));
-            bindRangeNumber('tempoSubidaRange','tempoSubida','tempoSubidaDisplay',(v) => parseInt(v));
-            bindRangeNumber('tempoDescidaRange','tempoDescida','tempoDescidaDisplay',(v) => parseInt(v));
+    function salvar() {
+      const q = new URLSearchParams({
+        liftMax: val('liftMax'), liftMin: val('liftMin'),
+        tonearmMax: val('tonearmMax'), tonearmMin: val('tonearmMin'),
+        debounce: val('debounceSec'),
+        tempoSubida: val('tempoSubida'), tempoDescida: val('tempoDescida'),
+      });
+      const m = $('status');
+      m.className = 'msg'; m.textContent = t('status.saving');
+      fetch('/salvar?' + q.toString())
+        .then(r => r.text().then(txt => ({ ok: r.ok, txt })))
+        .then(({ ok, txt }) => {
+          m.className = 'msg ' + (ok ? 'ok' : 'bad');
+          m.textContent = txt;
+          if (ok) return fetchAndPopulate().then(() => {
+            m.className = 'msg ok'; m.textContent = txt;
+          });
+        })
+        .catch(() => { m.className = 'msg bad'; m.textContent = t('status.offline'); });
+    }
 
-            loadFiles();
-            fetchAndPopulate();
-            showSection('liftSection');
-        })();
-    </script>
+    // Agulha ao vivo na régua do braço: dá para ver onde o braço está de
+    // verdade enquanto se escolhem os limiares, em vez de adivinhar.
+    function pollLive() {
+      fetch('/diag', { cache: 'no-store' }).then(r => r.json()).then(d => {
+        const live = $('armLive');
+        if (!d.ok) { live.hidden = true; return; }
+        live.hidden = false;
+        live.style.left = pct(d.angleFiltered) + '%';
+        $('armCap').innerHTML = t('scale.arm', {
+          a: val('tonearmMin').toFixed(1), b: val('tonearmMax').toFixed(1)
+        }) + ' <span class="live">' + t('scale.now', { v: d.angleFiltered.toFixed(1) }) + '</span>';
+      }).catch(() => { $('armLive').hidden = true; });
+    }
+
+    function loadFiles() {
+      fetch('/list').then(r => r.json()).then(files => {
+        if (!files.length) { $('fileList').innerHTML = '<li>' + t('files.none') + '</li>'; return; }
+        $('fileList').innerHTML = files.map(f =>
+          '<li><span>📄 ' + f.name + '</span><span class="sz">' +
+          (f.size / 1024).toFixed(1) + ' KB</span></li>').join('');
+      }).catch(() => { $('fileList').innerHTML = '<li>' + t('files.error') + '</li>'; });
+    }
+
+    function uploadFile() {
+      const input = $('fileInput');
+      if (!input.files.length) return;
+      const file = input.files[0];
+      const data = new FormData();
+      data.append('file', file, '/' + file.name);
+      $('uploadStatus').textContent = t('files.uploading');
+      fetch('/upload', { method: 'POST', body: data }).then(r => {
+        $('uploadStatus').textContent = r.ok ? t('files.uploaded') : t('files.upload_error');
+        if (r.ok) loadFiles();
+      }).catch(() => { $('uploadStatus').textContent = t('files.upload_error'); });
+    }
+
+    // As legendas das réguas são montadas por JS, então applyTranslations() do
+    // i18n não as alcança: trocar de idioma deixava esses textos para trás.
+    const _setLang = window.setLang;
+    window.setLang = function (lang) { _setLang(lang); refresh(); pollLive(); };
+
+    (function init() {
+      FIELDS.forEach(bind);
+      refresh();
+      fetchAndPopulate();
+      loadFiles();
+      pollLive();
+      liveTimer = setInterval(pollLive, 700);
+    })();
+  </script>
 </body>
 
 </html>

@@ -985,9 +985,26 @@ void webSocketEvent(uint8_t num, WStype_t type, uint8_t *payload,
         if (motorLigado)
           setRPM(targetRPM);
       } else if (cmd == "servo") {
+        // Arrastar o slider: seguimento contínuo, com limite de velocidade
+        // fixo. Aqui o alvo muda a cada instante e o movimento precisa
+        // acompanhar o dedo.
         float novaPos = doc["val"].as<float>();
         if (novaPos >= posicaoLiftMax && novaPos <= posicaoLiftMin) {
           trackServo(novaPos);
+        }
+      } else if (cmd == "lift") {
+        // Botões de subir/descer: é o MESMO movimento que o automático faz, e
+        // agora usa os mesmos tempos configurados. Antes eles caíam no
+        // trackServo do slider, com um limite genérico de 35°/s que não tinha
+        // relação nenhuma com o tempoSubida/tempoDescida ajustados — por isso
+        // pareciam ir direto para a posição.
+        String dir = doc["val"].as<String>();
+        if (dir == "up") {
+          moveServo(posicaoLiftMax, tempoSubidaDesligarMs, SERVO_HOLD_WHEN_UP);
+          posicaoLift = true;
+        } else if (dir == "down") {
+          moveServo(posicaoLiftMin, tempoDescidaLigarMs, SERVO_HOLD_WHEN_DOWN);
+          posicaoLift = false;
         }
       } else if (cmd == "oper") {
         if (doc["val"] == "manual") {
@@ -1216,6 +1233,8 @@ void setup() {
     doc["scl"] = tonearmPin_SCL;
     doc["tonearmMin"] = tonearmAngleMin;
     doc["tonearmMax"] = tonearmAngleMax;
+    doc["servoPos"] = posicaoServo;
+    doc["servoTarget"] = targetServoPos;
     doc["motorLigado"] = motorLigado;
     doc["manualOp"] = manualOperation;
     doc["finalDisco"] = finalDisco;

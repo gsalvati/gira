@@ -46,6 +46,12 @@ const translations = {
     'btn.diag':            '🔍 SENSOR DIAGNOSTICS',
     'conn.offline':        'Not connected to the turntable — controls disabled',
     'conn.connecting':     'Connecting…',
+    'btn.deck':            '💿 DECK VIEW',
+    'deck.lift':           'Cue',
+    'deck.playing':        'Playing',
+    'deck.stopped':        'Stopped',
+    'deck.classic':        'Classic view',
+    'deck.settings':       'Settings',
     'diag.title':          'MT6701 TONEARM SENSOR',
     'diag.auto':           'Auto-refresh (1s)',
     'diag.refresh':        'Refresh',
@@ -164,6 +170,12 @@ const translations = {
     'btn.diag':            '🔍 DIAGNÓSTICO DO SENSOR',
     'conn.offline':        'Sem conexão com o toca-discos — comandos desabilitados',
     'conn.connecting':     'Conectando…',
+    'btn.deck':            '💿 VISUAL DECK',
+    'deck.lift':           'Cue',
+    'deck.playing':        'Tocando',
+    'deck.stopped':        'Parado',
+    'deck.classic':        'Visual clássico',
+    'deck.settings':       'Configurações',
     'diag.title':          'SENSOR MT6701 DO BRAÇO',
     'diag.auto':           'Atualizar sozinho (1s)',
     'diag.refresh':        'Atualizar',
@@ -265,6 +277,12 @@ const translations = {
     'btn.diag':            '🔍 DIAGNÓSTICO DEL SENSOR',
     'conn.offline':        'Sin conexión con el tocadiscos — controles deshabilitados',
     'conn.connecting':     'Conectando…',
+    'btn.deck':            '💿 VISTA DECK',
+    'deck.lift':           'Cue',
+    'deck.playing':        'Reproduciendo',
+    'deck.stopped':        'Detenido',
+    'deck.classic':        'Vista clásica',
+    'deck.settings':       'Ajustes',
     'diag.title':          'SENSOR MT6701 DEL BRAZO',
     'diag.auto':           'Actualizar solo (1s)',
     'diag.refresh':        'Actualizar',
@@ -363,8 +381,8 @@ function updateLangButtons(lang) {
     const active = btn.dataset.lang === lang;
     btn.style.opacity     = active ? '1' : '0.4';
     btn.style.fontWeight  = active ? '700' : '400';
-    btn.style.borderColor = active ? '#ff6a00' : '#333';
-    btn.style.color       = active ? '#ff6a00' : '#aaa';
+    btn.style.borderColor = active ? '#ff6b1f' : '#333';
+    btn.style.color       = active ? '#ff6b1f' : '#aaa';
   });
 }
 

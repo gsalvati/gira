@@ -17,7 +17,7 @@
       --fg: #fff;
       --muted: #888;
       --dim: #666;
-      --accent: #ff6a00;
+      --accent: #ff6b1f;
       --ok: #2ecc71;
       --bad: #e74c3c;
     }
@@ -43,6 +43,7 @@
     }
     .brand { display: flex; align-items: baseline; gap: 10px; }
     .brand b { font-size: 1.5rem; font-weight: 700; letter-spacing: 3px; }
+    .brand b i { color: var(--accent); font-style: normal; }
     .brand span { font-size: .8rem; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
 
     .langs { display: flex; gap: 6px; }
@@ -118,7 +119,7 @@
       position: relative; height: 34px; background: #111;
       border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
     }
-    .scale-band { position: absolute; top: 0; bottom: 0; background: rgba(255,106,0,.16); }
+    .scale-band { position: absolute; top: 0; bottom: 0; background: rgba(255,107,31,.16); }
     .scale-band.bad { background: rgba(231,76,60,.18); }
     .scale-mark { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
     .scale-live { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; }
@@ -199,7 +200,7 @@
   <div class="wrap">
     <div class="top">
       <div class="brand">
-        <b>GIRA</b><span data-i18n="config.subtitle">Settings</span>
+        <b>G<i>·</i>I<i>·</i>R<i>·</i>A</b><span data-i18n="config.subtitle">Settings</span>
       </div>
       <div class="langs" id="langSwitcher">
         <button class="lang-btn" data-lang="en" onclick="setLang('en')">🇺🇸 EN</button>

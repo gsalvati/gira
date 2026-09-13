@@ -338,7 +338,15 @@ static float servoVel = 0.0f; // °/s
 static volatile float targetServoPos = posicaoLiftMax;
 static volatile float servoVmax = SERVO_MANUAL_VMAX;
 static volatile float servoAmax = SERVO_MANUAL_AMAX;
+// Nasce em true só porque precisa de algum valor antes das preferências
+// carregarem; o setup() sobrescreve com holdAtAngle() da posição de boot. Se
+// ficasse fixo em true, o servo saía do boot energizado para sempre — zunindo —
+// mesmo com as duas flags de hold em false.
 static volatile bool servoHold = true;
+
+// Durante o OTA não há por que manter o servo energizado: o loop fica faminto,
+// ninguém vai comandar o lift, e o zumbido acompanha a atualização inteira.
+static volatile bool servoSuspended = false;
 static int lastServoWriteUs = -1;
 
 // Writes a fractional degree value using microseconds instead of integer degrees.
@@ -415,6 +423,14 @@ static void servoTask(void *) {
 
   for (;;) {
     vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(SERVO_TICK_MS));
+
+    if (servoSuspended) {
+      if (lastServoWriteUs >= 0) {
+        oServo.release();
+        lastServoWriteUs = -1;
+      }
+      continue;
+    }
 
     float target, vmax, amax;
     bool hold;
@@ -1235,6 +1251,11 @@ void setup() {
     doc["tonearmMax"] = tonearmAngleMax;
     doc["servoPos"] = posicaoServo;
     doc["servoTarget"] = targetServoPos;
+    // lastServoWriteUs < 0 significa que o pulso foi cortado: é assim que se
+    // confirma que o servo está solto em vez de energizado e zunindo, sem
+    // depender de ouvir o aparelho.
+    doc["servoEnergizado"] = (lastServoWriteUs >= 0);
+    doc["servoHold"] = servoHold;
     doc["motorLigado"] = motorLigado;
     doc["manualOp"] = manualOperation;
     doc["finalDisco"] = finalDisco;
@@ -1255,6 +1276,10 @@ void setup() {
     doc["heapMin"] = ESP.getMinFreeHeap();
     doc["wsClients"] = webSocket.connectedClients();
     doc["rssi"] = WiFi.RSSI();
+    // A modal de wifi mostra a rede atual quando este campo existe; sem ele a
+    // linha simplesmente não aparece, então o filesystem novo continua
+    // funcionando sobre firmware antigo.
+    doc["ssid"] = WiFi.isConnected() ? WiFi.SSID() : String("");
 
     // A varredura do barramento NÃO entra aqui: são 126 transações, ~60 ms com
     // o barramento sadio e vários segundos com ele travado. Como esta rota é
@@ -1419,7 +1444,12 @@ void setup() {
 
   ArduinoOTA.onStart([]() {
     atualizando = true;
-    digitalWrite(pinoEnable, HIGH);
+    digitalWrite(pinoEnable, HIGH); // desliga o motor de passo
+    servoSuspended = true;          // e corta o pulso do servo
+  });
+  ArduinoOTA.onError([](ota_error_t) {
+    // Atualização abortada: o aparelho continua rodando, então o lift volta.
+    servoSuspended = false;
   });
   ArduinoOTA.begin();
   server.begin();
@@ -1475,6 +1505,10 @@ void setup() {
   // tem que ser escrita logo em seguida.
   lastServoWriteUs = -1;
   writeServoAngle(currentServoPos);
+  // A posição de boot é a levantada, então quem decide é SERVO_HOLD_WHEN_UP.
+  // Com ele em false o servo assenta e solta o pulso, em vez de ficar segurando
+  // (e zunindo) enquanto o toca-discos está parado.
+  servoHold = holdAtAngle(currentServoPos);
 
   xTaskCreate(servoTask, "servo", 3072, nullptr, 3, nullptr);
   DEBUG_PRINT("Servo task...OK");

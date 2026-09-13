@@ -9,7 +9,7 @@
 // o cache. O cache virou plano B, para quando o aparelho está fora do ar.
 //
 // Ao mexer nos arquivos de /data, suba o número do CACHE_NAME.
-const CACHE_NAME = 'gira-v8';
+const CACHE_NAME = 'gira-v11';
 
 const SHELL = [
   '/',
@@ -17,12 +17,16 @@ const SHELL = [
   '/classic.html',
   '/config.html',
   '/wifi.html',
-  '/style.css',
   '/style2.css',
   '/script2.js',
   '/i18n.js',
   '/diag.js',
-  '/manifest.json'
+  '/wifi.js',
+  '/manifest.json',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon-maskable-512.png',
+  '/apple-touch-icon.png'
 ];
 
 // Estado vivo do aparelho: nunca pode sair do cache.

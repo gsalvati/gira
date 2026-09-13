@@ -5,7 +5,17 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title data-i18n="config.heading">Settings - GIRA</title>
+  <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0a0a0a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <!-- O iOS instala pela "Adicionar à Tela de Início" sem exigir origem segura
+       nem service worker, então nele o app funciona hoje, em HTTP puro. -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="GIRA">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <script src="i18n.js"></script>
+  <script src="wifi.js" defer></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
@@ -352,7 +362,7 @@
     <div class="card">
       <h3 data-i18n="net.title">Network</h3>
       <p class="hint" data-i18n="net.hint">Changing the network restarts the turntable.</p>
-      <button class="btn btn-ghost" onclick="location.href='/wifi.html'" data-i18n="btn.wifi">⚙️ CHANGE WIFI NETWORK</button>
+      <button class="btn btn-ghost" onclick="giraWifi && giraWifi.open()" data-i18n="btn.wifi">⚙️ CHANGE WIFI NETWORK</button>
     </div>
   </div>
 

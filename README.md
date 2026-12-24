@@ -44,7 +44,7 @@ This repository contains the firmware for a **Smart Record Player** project base
 * **Data Persistence**: Fine settings like servo max/min limits and debounce time are permanently recorded in the NVS memory.
 
 ## 🛠️ Stack and Hardware
-* **Microcontroller**: Seeed Studio XIAO ESP32C3
+* **Microcontroller**: ESP32-C3 SuperMini
 * **Motor Driver**: TMC2209 (Communicating via UART and Legacy mode)
 * **Rotation Actuator**: NEMA17 Stepper Motor
 * **Position Sensor**: MT6701 Magnetic

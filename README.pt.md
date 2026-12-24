@@ -44,7 +44,7 @@ Este repositório contém o firmware de um projeto de **Toca-discos Inteligente 
 * **Persistência de Dados**: Configurações finas como os limites máximo/mínimo do servo e tempo de debounce são gravadas permanentemente na memória NVS.
 
 ## 🛠️ Stack e Hardware
-* **Microcontrolador**: Seeed Studio XIAO ESP32C3
+* **Microcontrolador**: ESP32-C3 SuperMini
 * **Driver do Motor**: TMC2209 (Comunicando via UART e modo Legacy)
 * **Transdutor de Rotação**: Motor de Passo NEMA17
 * **Sensor de Posição**: MT6701 Magnético

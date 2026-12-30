@@ -1,0 +1,13 @@
+partdown 2
+// rough: espaçador publicado como "Roleta rolamento". No modelo antigo ele ocupa o lugar do ressalto do acoplamento, então fica fora da montagem.
+part "Espaçador do rolamento" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#e8e6e0"
+  made by print
+  or made by machine, material "6061-T6"
+  param esp: length = 2 in 0.5..4 "Espessura"
+  param de: length = 16 in 13..18 "Diâmetro externo"
+  sketch plano on xy(-6.4) { outline = circle(d: de) - circle(d: m.rolam_int_d - 0.2) }
+  anel = extrude(plano, esp, down: true)
+}

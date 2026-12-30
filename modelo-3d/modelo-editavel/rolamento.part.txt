@@ -1,0 +1,15 @@
+partdown 2
+// rough: rolamento comprado, simplificado em um anel. As medidas batem com um 6200 (10 x 30 x 9).
+part "Rolamento 6200 (comprado)" {
+  use m = part("mestre.part")
+  use t = part("tampa_motor.part")
+  bought
+  material "1018 steel"
+  color "#b8bcc2"
+  let z0 = m.motor_topo_z + t.teto
+  sketch plano on xy(z0) { outline = circle(d: m.rolam_ext_d) - circle(d: m.rolam_int_d) }
+  anel = extrude(plano, m.rolam_h)
+  sketch rebaixo on xy(z0 + m.rolam_h) { outline = circle(d: 25.3) - circle(d: 16) }
+  rebaixo_topo = cut(rebaixo, depth: 0.2)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

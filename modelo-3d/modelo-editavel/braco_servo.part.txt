@@ -1,0 +1,47 @@
+partdown 2
+part "Braço do servo" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#e8e6df"
+  made by print(walls: 4, infill: 100)
+
+  let eixo_y = m.servo_y
+  let eixo_z = m.servo_z
+  param estria_d: length = 4.9 in 4.6..5.2 "Encaixe da estria do servo"
+  param estria_prof: length = 2 in 1.5..3 "Profundidade da estria"
+  param parafuso_d: length = 3 in 2..3.2 "Furo do parafuso"
+  param cabeca_d: length = 4.4 in 4..6 "Alojamento da cabeça"
+  param espessura: length = 4 in 3..6 "Espessura"
+  param cubo_r: length = 5 in 4.2..7 "Raio no servo"
+  param ponta_r: length = 3.5 in 3.3..6 "Raio na ponta"
+  param ponta_dist: length = 23.68 in 18..30 "Do eixo à ponta"
+  param rasgo_ini: length = 9.02 in 7..14 "Início do rasgo, a partir do eixo"
+  param rasgo_larg: length = 4.84 in 4.6..6 "Largura do rasgo (pino do lift)"
+  param angulo: angle = 7.06 in -60..60 "Ângulo desenhado"
+  param face_x: length = 8.14 in 5..12 "Face externa"
+
+  let ca = cos(angulo)
+  let sa = sin(angulo)
+  let no_braco = formula(d, is: [eixo_y + d * ca, eixo_z + d * sa])
+
+  // Braço que afina do servo até a ponta.
+  sketch braco_plano on yz(face_x) {
+    corpo = slot(from: no_braco(0), to: no_braco(ponta_dist), width: 2 * cubo_r, end_width: 2 * ponta_r)
+  }
+  braco = extrude(braco_plano, espessura)
+  borda = chamfer(edges(braco.start, braco.sides), 0.99)
+
+  // Rasgo onde corre o pino do lift.
+  sketch rasgo_plano on yz(face_x) {
+    rasgo = slot(from: no_braco(rasgo_ini), to: no_braco(ponta_dist - 0.32), width: rasgo_larg)
+  }
+  rasgo = cut(rasgo_plano)
+  rasgo_borda = chamfer(edges(braco.start, rasgo.walls), 0.7)
+
+  // Encaixe da estria e parafuso do servo.
+  furo_estria = hole(braco.end, at: no_braco(0), d: parafuso_d, counterbore_d: estria_d, counterbore_depth: estria_prof)
+  sketch cabeca_plano on yz(face_x) { cabeca = circle(d: cabeca_d, center: no_braco(0)) }
+  cabeca = cut(cabeca_plano, from: -1, depth: 1)
+  frame eixo = place(origin: [face_x + espessura, eixo_y, eixo_z], z: [1, 0, 0], x: [0, 1, 0])
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

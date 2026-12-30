@@ -1,0 +1,17 @@
+partdown 2
+part "Conversor de 12 V para 5 V (referência)" {
+  material "FR4"
+  color "#2d8a57"
+  bought
+  designation "Conversor DC-DC de 12 V para 5 V (tamanho e posição supostos)"
+  param comp: length = 17 in 11..22 "Comprimento (suposto)"
+  param larg: length = 11 in 8..17 "Largura (suposta)"
+  param alt: length = 3.8 in 3..11 "Altura total (suposta)"
+  let cx = 6
+  let cy = -65
+  sketch placa_plano on xy(-22.1) { placa = rect(comp, larg, center: [cx, cy]) }
+  placa = extrude(placa_plano, 1.2, down: true)
+  sketch bobina_plano on xy(-23.29) { bobina = rect(6, 6, center: [cx + 3, cy], corner: 1) }
+  bobina = extrude(bobina_plano, alt - 1.2, down: true)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

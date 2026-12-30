@@ -1,0 +1,139 @@
+partdown 2
+// Um terço do prato. A linha do meio do setor fica em +X e a montagem usa três.
+part "Setor do prato" {
+  use m = part("mestre.part")
+  use t = part("trava.part")
+  material "ABS"
+  color "#f4f4f1"
+  made by print(walls: 3, infill: 20)
+  or made by print(process: "SLS"), material "PA12"
+
+  param aba: length = 3 in 2.4..4 "Espessura da aba externa"
+  param raio_i: length = 5 in 3..5 "Largura de cada meio raio"
+  param nervura: length = 2 in 1.2..3 "Espessura da parede entre setores"
+  param aro: length = 10 in 8..14 "Largura do aro externo"
+  param nivel_d: length = 14.9 in 10..16 "Alojamento do nível de bolha"
+  param nivel_r: length = 82.5 in 80..84 "Nível de bolha: distância ao centro"
+  param trava_folga: length = 0.21 in 0.1..0.5 "Folga do anel de trava, por lado"
+  param rasgo: length = 1.5 in 1..3 "Largura dos rasgos de amarração"
+  let r = m.prato_d / 2
+  let h = m.prato_h
+  let far = r + 40
+  let s60 = sin(60 deg)
+  // Um ponto a "ao longo" pela borda do setor e "dentro" para o interior.
+  let bpos = formula(along, inside, is: [along / 2 + inside * s60, along * s60 - inside / 2])
+  let bneg = formula(along, inside, is: [along / 2 + inside * s60, inside / 2 - along * s60])
+  let bpos3 = formula(z0, is: [bpos(78.5, 20)[0], bpos(78.5, 20)[1], -h])
+  let bneg3 = formula(z0, is: [bneg(78.5, 20)[0], bneg(78.5, 20)[1], -h])
+  let cunha = formula(off, is: polygon([[off / s60, 0], bneg(far * 2, off), bpos(far * 2, off)]))
+
+  sketch setor_plan on xy {
+    fatia = cunha(0) & circle(r: r)
+    outline = fatia - circle(d: m.pino_d)
+  }
+  setor = extrude(setor_plan, h, down: true)
+
+  // Janela interna, que alivia o peso entre o cubo e o anel.
+  sketch janela_i_plan on xy {
+    anel_i = circle(r: 65) - circle(r: 30)
+    outline = round(anel_i & cunha(raio_i), 5)
+  }
+  janela_interna = cut(janela_i_plan)
+
+  // Por baixo do cubo a janela abre mais e deixa só a parede da nervura.
+  sketch janela_b_plan on xy(-m.cubo_h) {
+    anel_b = circle(r: 65) - circle(r: 30)
+    outline = round(anel_b & cunha(nervura), 5)
+  }
+  janela_baixo = cut(janela_b_plan, depth: h)
+
+  // Chanfro de 45 graus da janela, para imprimir sem suporte.
+  sketch chanfro_cima on xy(4 - h) {
+    anel_c = circle(r: 65) - circle(r: 30)
+    outline = round(anel_c & cunha(nervura), 5)
+  }
+  sketch chanfro_fundo on xy(-h) {
+    anel_f = circle(r: 69) - circle(r: 26)
+    outline = round(anel_f & cunha(nervura - 4), 5)
+  }
+  janela_chanfro = cut(loft: [chanfro_fundo, chanfro_cima])
+
+  // Duas janelas externas, com um raio no meio.
+  let aro_ri = r - aro
+  sketch janela_e_plan on xy {
+    anel_e = circle(r: aro_ri) - circle(r: aro_ri - 25)
+    outline = round((anel_e & cunha(raio_i)) - rect(r, raio_i, center: [r - 30, 0]), 5)
+  }
+  janela_externa = cut(janela_e_plan)
+
+  // Rebaixo por baixo: a aba fica fina e o aro e as nervuras seguem altos.
+  sketch rebaixo_plan on xy(-aba) {
+    miolo = polygon([[0, 0], bneg(78.5, -20), [157, 0], bpos(78.5, -20)]) & circle(r: 90.7)
+    outline = (circle(r: aro_ri) & cunha(nervura)) - miolo
+  }
+  rebaixo = cut(rebaixo_plan, depth: h)
+
+  // A borda do miolo desce a 45 graus.
+  sketch miolo_borda_plan on xz { cone = polygon([[90.7 - h + aba, -h], [90.7, -aba], [96, -aba], [96, -h]]) }
+  miolo_borda = cut(miolo_borda_plan, axis: y)
+
+  miolo_raio = fillet(edges(near: bpos3(0)) + edges(near: bneg3(0)), 2)
+
+  // O aro externo também desce a 45 graus.
+  sketch aro_borda_plan on xz { cone = polygon([[r, -aba], [r + 5, -aba], [r + 5, -h - 1], [r - h + aba - 1, -h - 1]]) }
+  aro_borda = cut(aro_borda_plan, axis: y)
+
+  // Pontas do aro recuadas, para caber a amarração entre setores.
+  sketch pontas_plan on xy(-aba) {
+    ponta_p = polygon([bpos(r - 7.5, -5), bpos(r + 40, -5), bpos(r + 40, 90), bpos(r - 7.5, 90)])
+    ponta_n = polygon([bneg(r - 7.5, -5), bneg(r + 40, -5), bneg(r + 40, 90), bneg(r - 7.5, 90)])
+    outline = ponta_p + ponta_n
+  }
+  pontas = cut(pontas_plan, depth: h)
+
+  pontas_raio = fillet(edges(pontas.start, pontas.walls, concave), 4)
+
+  // Paredes que encostam nos setores vizinhos.
+  sketch nervura_plan on xy(-aba) {
+    faixa_p = polygon([bpos(72, 0), bpos(r + 20, 0), bpos(r + 20, nervura), bpos(72, nervura)])
+    faixa_n = polygon([bneg(72, 0), bneg(r + 20, 0), bneg(r + 20, nervura), bneg(72, nervura)])
+    outline = (faixa_p + faixa_n) & circle(r: r)
+  }
+  nervuras = extrude(nervura_plan, h - aba, down: true)
+
+  // Rasgos que atravessam as nervuras, para amarrar um setor ao outro.
+  let furo_n = formula(along, is: polygon([bneg(along - rasgo / 2, -1), bneg(along + rasgo / 2, -1), bneg(along + rasgo / 2, nervura + 0.2), bneg(along - rasgo / 2, nervura + 0.2)]))
+  let furo_p = formula(along, is: polygon([bpos(along - rasgo / 2, -1), bpos(along + rasgo / 2, -1), bpos(along + rasgo / 2, nervura + 0.2), bpos(along - rasgo / 2, nervura + 0.2)]))
+  sketch rasgos_plan on xy(-m.cubo_h) {
+    a = furo_n(82.5)
+    b = furo_p(82.5)
+    c = furo_n(r - 3.75)
+    d = furo_p(r - 3.75)
+  }
+  rasgos = cut(rasgos_plan, depth: h)
+
+  // Encaixe por cima do acoplamento.
+  sketch encaixe_plan on xy(-m.cubo_h) { disco = circle(d: m.acopl_d + 0.3) }
+  encaixe = cut(encaixe_plan, depth: h)
+
+  // Canal do anel de trava, que prende os três setores.
+  sketch trava_plan on xy {
+    outline = circle(d: t.trava_de + 2 * trava_folga) - circle(d: t.trava_di - 2 * trava_folga)
+  }
+  canal_trava = cut(trava_plan, depth: t.trava_h)
+
+  // Nível de bolha: entra por baixo e aparece por uma janela em cima.
+  sketch nivel_plan on xy(-0.5) { corpo = circle(d: nivel_d, center: [nivel_r, 0]) }
+  nivel = cut(nivel_plan, depth: h)
+  sketch nivel_visor_plan on xy { visor = circle(d: nivel_d - 2.9, center: [nivel_r, 0]) }
+  nivel_visor = cut(nivel_visor_plan, depth: 1)
+
+  // Parafuso do acoplamento e furo cego vizinho.
+  sketch paraf_plan on xy { furo = circle(d: m.paraf_d, center: [m.paraf_prato_r, 0]) }
+  furo_paraf = cut(paraf_plan)
+  // rough: a função deste furo cego de 2,5 mm não está documentada.
+  sketch cego_plan on xy(-2) { furo = circle(d: 2.5, center: [17.5, 0]) }
+  furo_cego = cut(cego_plan, depth: h)
+
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

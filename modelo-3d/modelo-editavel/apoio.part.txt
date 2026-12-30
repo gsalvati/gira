@@ -1,0 +1,18 @@
+partdown 2
+// Bloco sob a chapa das pernas.
+part "Apoio das pernas" {
+  use m = part("mestre.part")
+  use p = part("pernas.part")
+  material "ABS"
+  color "#f4f4f1"
+  made by print(walls: 3, infill: 100)
+  or made by print(process: "SLS"), material "PA12"
+  param altura: length = 6 in 3..6 "Altura do bloco"
+  param chanfro: length = 3 in 0.5..3 "Chanfro inferior"
+  sketch plano on xy(m.fundo_z - p.chapa_h) {
+    outline = polygon([[-20, 20], [20, 20], [20, -35.25], [0, -80.8], [-20, -35.25]])
+  }
+  bloco = extrude(plano, altura, down: true)
+  borda = chamfer(edges(bloco.end, bloco.sides), chanfro)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

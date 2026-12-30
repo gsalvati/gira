@@ -1,0 +1,140 @@
+partdown 2
+assembly "Gira v1: toca-discos completo" {
+  // Origem no eixo do prato, topo do prato em Z = 0. O eixo do braço fica em X -199,3 e Y -80,5.
+  use mestre = part("mestre.part")
+  use base = part("base.part")
+  use tampa_mcu = part("tampa_mcu.part")
+  use pernas = part("pernas.part")
+  use apoio = part("apoio.part")
+  use motor = part("motor.part")
+  use tampa_motor = part("tampa_motor.part")
+  use rolamento = part("rolamento.part")
+  use acoplamento = part("acoplamento.part")
+  use pino = part("pino.part")
+  use setor = part("prato_setor.part", copies: 3)
+  use trava = part("trava.part")
+
+  // Braço.
+  use base_braco = part("base_tonearm.part")
+  use tampa_braco = part("tampa_tonearm.part")
+  use rolamento_pivo = part("rolamento_pivo.part")
+  use rolamento_pivo_cima = part("rolamento_pivo.part")
+  use pivo = part("pivo.part")
+  use braco = part("tonearm.part")
+  use rolamento_dir = part("rolamento_braco.part")
+  use rolamento_esq = part("rolamento_braco.part")
+  use contrapeso = part("contrapeso.part")
+  use barra = part("barra_m8.part")
+  use capsula = part("capsula.part")
+  use adaptador = part("adaptador_capsula.part")
+  use antiskate = part("base_antiskate.part")
+  use miolo = part("miolo_antiskate.part")
+  use suporte = part("suporte_peso.part")
+  use peso = part("capa_peso.part")
+  use linha_presa = part("linha_guia.part", comprimento: 5, no_recuo: 0.5, no_d: 2)
+  use linha_miolo = part("linha_guia.part", comprimento: 63.4, no_recuo: 0, no_d: 0.9)
+  use linha_olhal = part("linha_fina.part")
+  use linha_desce = part("linha_fina.part", comprimento: 23.7)
+  use linha_peso = part("linha_guia.part", comprimento: 8.5, no_recuo: 3.4)
+  use base_lift = part("base_lift.part")
+  use lift = part("lift.part")
+  use base_servo = part("base_servo.part")
+  use servo = part("servo.part")
+  use braco_servo = part("braco_servo.part")
+  use placa = part("supermini.part")
+  use sensor = part("sensor_mt6701.part")
+
+  // Eletrônica dentro da base do braço, como referência de espaço. Os fios não são desenhados.
+  use placa_perfurada = part("placa_perfurada.part")
+  use driver_tmc2209 = part("driver_tmc2209.part")
+  use conector_motor = part("conector_motor.part")
+  use capacitor = part("capacitor.part")
+  use conversor_5v = part("conversor_5v.part")
+  use placa_usb_pd = part("placa_usb_pd.part")
+  use chave_alavanca = part("chave_alavanca.part")
+  use conector_rca = part("conector_rca.part")
+  use parafuso_terra = part("parafuso_terra.part")
+
+  joint j_base = fixed(world, base.eixo, same_way: true)
+  joint j_tampa_mcu = fixed(base.eixo, tampa_mcu.eixo, same_way: true)
+  joint j_pernas = fixed(base.eixo, pernas.eixo, same_way: true)
+  joint j_apoio = fixed(pernas.eixo, apoio.eixo, same_way: true)
+  joint j_motor = fixed(base.eixo, motor.eixo, same_way: true)
+  joint j_tampa_motor = fixed(base.eixo, tampa_motor.eixo, same_way: true)
+  joint j_rolamento = fixed(tampa_motor.eixo, rolamento.eixo, same_way: true)
+
+  // Tudo o que gira com o prato.
+  joint prato_gira = revolute(rolamento.eixo, acoplamento.eixo, same_way: true)
+  joint j_pino = fixed(acoplamento.eixo, pino.eixo, same_way: true)
+  joint j_setor = fixed(acoplamento.setores, setor.eixo, same_way: true)
+  joint j_trava = fixed(acoplamento.eixo, trava.eixo, same_way: true)
+
+  // Sem subir, a ponta do pivô ficaria 1,3 mm abaixo do topo do chip do sensor.
+  let subida = mestre.folga_sensor + 1.3
+
+  // Base do braço e tudo o que fica parado nela, no referencial do eixo do pivô.
+  frame eixo_pivo = place(origin: [mestre.pivo_x, mestre.pivo_y, 0], z: [0, 0, 1], x: [1, 0, 0])
+  joint j_base_braco = fixed(eixo_pivo, base_braco.pivo, same_way: true)
+  joint j_tampa_braco = fixed(base_braco.pivo, tampa_braco.pivo, same_way: true)
+  joint j_rolamento_pivo = fixed(base_braco.pivo, rolamento_pivo.pivo, same_way: true)
+  joint j_rolamento_pivo_cima = fixed(rolamento_pivo.pivo, rolamento_pivo_cima.pivo, same_way: true, offset_a: place(origin: [0, 0, mestre.rol_pivo_l], z: [0, 0, 1], x: [1, 0, 0]))
+  joint j_suporte = fixed(base_braco.pivo, suporte.pivo, same_way: true)
+  joint j_base_lift = fixed(base_braco.pivo, base_lift.pivo, same_way: true)
+  joint j_base_servo = fixed(base_braco.pivo, base_servo.pivo, same_way: true)
+  joint j_servo = fixed(base_braco.pivo, servo.pivo, same_way: true)
+  joint j_placa = fixed(base_braco.pivo, placa.pivo, same_way: true)
+  joint j_sensor = fixed(base_braco.pivo, sensor.pivo, same_way: true)
+  joint j_placa_perfurada = fixed(base_braco.pivo, placa_perfurada.pivo, same_way: true)
+  joint j_driver_tmc2209 = fixed(base_braco.pivo, driver_tmc2209.pivo, same_way: true)
+  joint j_conector_motor = fixed(base_braco.pivo, conector_motor.pivo, same_way: true)
+  joint j_capacitor = fixed(base_braco.pivo, capacitor.pivo, same_way: true)
+  joint j_conversor_5v = fixed(base_braco.pivo, conversor_5v.pivo, same_way: true)
+  joint j_placa_usb_pd = fixed(base_braco.pivo, placa_usb_pd.pivo, same_way: true)
+  joint j_chave_alavanca = fixed(base_braco.pivo, chave_alavanca.pivo, same_way: true)
+  joint j_conector_rca = fixed(base_braco.pivo, conector_rca.pivo, same_way: true)
+  joint j_parafuso_terra = fixed(base_braco.pivo, parafuso_terra.pivo, same_way: true)
+
+  // O conjunto do pivô gira sobre o disco. Em 0 o tubo aponta para +Y.
+  joint braco_gira = revolute(base_braco.pivo, pivo.base, same_way: true, limit: -50..0.5 deg, at: 0.341 deg, offset_a: place(origin: [0, 0, subida], z: [0, 0, 1], x: [1, 0, 0]))
+  // O braço bascula no eixo horizontal. Positivo levanta a cápsula.
+  joint bascula = revolute(pivo.braco, braco.pivo, same_way: true, limit: -2..5 deg, at: -0.82 deg, offset_a: place(origin: [0, 0, mestre.eixo_h_z], z: [1, 0, 0], x: [0, 1, 0]), offset_b: place(origin: [0, 0, mestre.eixo_h_z], z: [1, 0, 0], x: [0, 1, 0]))
+  // O parafuso fica com a cabeça para fora e a porca olha para ela. O valor é a distância da face da porca até o braço.
+  joint j_contrapeso = prismatic(braco.pivo, contrapeso.braco, same_way: true, limit: 9.5..26.5, at: 15, offset_a: place(origin: [0, 0 - mestre.cauda_fim, mestre.barra_z], z: [0, -1, 0], x: [1, 0, 0]), offset_b: place(origin: [0, -57.22, mestre.barra_z], z: [0, 1, 0], x: [-1, 0, 0]))
+  joint j_rolamento_dir = fixed(braco.pivo, rolamento_dir.centro, same_way: true, offset_a: place(origin: [1, 0, mestre.eixo_h_z], z: [0, 0, 1], x: [1, 0, 0]))
+  joint j_rolamento_esq = fixed(braco.pivo, rolamento_esq.centro, same_way: true, offset_a: place(origin: [-5, 0, mestre.eixo_h_z], z: [0, 0, 1], x: [1, 0, 0]))
+  joint j_barra = fixed(braco.pivo, barra.braco, same_way: true)
+  joint j_capsula = fixed(braco.capsula, capsula.agulha, same_way: true)
+  joint j_adaptador = fixed(capsula.terminais, adaptador.centro, same_way: true)
+
+  // Anti-skating preso ao colo do pivô. O miolo corre no rasgo para regular a força.
+  joint j_antiskate = fixed(pivo.base, antiskate.pivo, same_way: true, offset_a: place(origin: [0, 0, 0], z: [0, 0, 1], x: [0.999982, -0.005952, 0]))
+  joint j_miolo = fixed(antiskate.pivo, miolo.pivo, same_way: true)
+
+  // Linha do anti-skating: sai do miolo, corre no olhal e segura o peso. Quando o braço vai ao disco, ela puxa e o peso sobe.
+  let linha_x = suporte.face_x + 14.365
+  let linha_y = suporte.centro_y
+  let linha_z = suporte.olhal_z - 0.87
+  let miolo_z = miolo.topo_z - miolo.linha_h
+  // A linha dobra logo ao sair do furo do miolo.
+  let saida_x = miolo.largura / 2 + 0.6
+  let linha_dx = linha_x - saida_x
+  let linha_dy = linha_y - miolo.pos_y
+  let linha_dz = linha_z - miolo_z - subida
+  let peso_topo = -34
+  joint j_linha_presa = fixed(miolo.pivo, linha_presa.inicio, same_way: true, offset_a: place(origin: [saida_x - 5.45, miolo.pos_y, miolo_z], z: [1, 0, 0], x: [0, 1, 0]))
+  joint linha_no = ball(miolo.pivo, linha_miolo.inicio, same_way: true, limit: 70 deg, twist: false, offset_a: place(origin: [saida_x, miolo.pos_y, miolo_z], z: [linha_dx, linha_dy, linha_dz], x: [0 - linha_dy, linha_dx, 0]))
+  joint linha_curva = ball(suporte.pivo, linha_olhal.inicio, same_way: true, limit: 20 deg, twist: false, offset_a: place(origin: [linha_x, linha_y, linha_z], z: [0 - linha_dx, 0 - linha_dy, 0 - linha_dz], x: [0 - linha_dy, linha_dx, 0]))
+  close linha_corre = cylindrical(linha_miolo.inicio, linha_olhal.inicio)
+  joint j_linha_desce = fixed(suporte.pivo, linha_desce.inicio, same_way: true, offset_a: place(origin: [linha_x, linha_y, linha_z], z: [0, 0, -1], x: [1, 0, 0]))
+  joint peso_sobe = prismatic(suporte.pivo, peso.pivo, same_way: true, follows: braco_gira, per_turn: -156, at: -0.148, offset_a: place(origin: [linha_x - peso.pos_x, linha_y - peso.pos_y, peso_topo - peso.topo_z], z: [0, 0, 1], x: [1, 0, 0]))
+  joint j_linha_peso = fixed(peso.pivo, linha_peso.inicio, same_way: true, offset_a: place(origin: [peso.pos_x, peso.pos_y, peso.topo_z], z: [0, 0, 1], x: [1, 0, 0]))
+
+  // O servo gira o braço curto, que sobe e desce o lift.
+  joint servo_giro = revolute(servo.pivo, braco_servo.pivo, same_way: true, limit: -2..25 deg, at: 0 deg, offset_a: place(origin: [0, mestre.servo_y, mestre.servo_z], z: [1, 0, 0], x: [0, 1, 0]), offset_b: place(origin: [0, mestre.servo_y, mestre.servo_z], z: [1, 0, 0], x: [0, 1, 0]))
+  joint lift_sobe = prismatic(base_lift.pivo, lift.pivo, same_way: true, follows: servo_giro, per_turn: 124, at: 0)
+
+  pose tocando = [braco_gira: -30 deg, bascula: -0.82 deg, servo_giro: 0 deg]
+  pose levantado = [braco_gira: -30 deg, bascula: 1.9 deg, servo_giro: 24.5 deg]
+  pose repouso = [braco_gira: 0.341 deg, bascula: -0.82 deg, servo_giro: 0 deg]
+  check no_collisions(sweep: [])
+}

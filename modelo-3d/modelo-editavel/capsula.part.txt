@@ -1,0 +1,22 @@
+partdown 2
+part "Cápsula Audio-Technica (referência)" {
+  use m = part("mestre.part")
+  material "ABS"
+  color "#17181a"
+  bought
+  designation "Cápsula Audio-Technica elíptica, fixação de 12,7 mm (agulha provável ATN3600LE, a confirmar)"
+  let agulha_ao_furo = m.agulha_ao_furo
+  param altura: length = 17 in 13..20 "Altura da cápsula"
+  sketch corpo_plano on xy(5.5) { corpo = rect(14, 20, center: [0, -10], corner: 1) }
+  corpo = extrude(corpo_plano, altura - 6)
+  sketch mesa_plano on xy(altura - 0.5) {
+    mesa = rect(17.5, 8, center: [0, -agulha_ao_furo], corner: 1) - circle(d: 2.2, center: [-6.35, -agulha_ao_furo]) - circle(d: 2.2, center: [6.35, -agulha_ao_furo])
+  }
+  mesa = extrude(mesa_plano, 2.5)
+  sketch haste_plano on xy(2) { haste = circle(d: 0.8, center: [0, 0]) }
+  haste = extrude(haste_plano, 3.5)
+  sketch suporte_plano on xy(5) { apoio = rect(4, 6, center: [0, -2.5]) }
+  apoio = extrude(suporte_plano, 1)
+  frame agulha = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame terminais = place(origin: [0, -24.5, 12], z: [0, 0, 1], x: [1, 0, 0])
+}

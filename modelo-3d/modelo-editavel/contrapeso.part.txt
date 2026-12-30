@@ -1,0 +1,46 @@
+partdown 2
+part "Contrapeso" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#f26a1b"
+  made by print(walls: 4, infill: 100)
+
+  param diametro: length = 40.6 in 30..50 "Diâmetro externo"
+  param espessura: length = 9 in 6..20 "Espessura"
+  param dentes: count = 48 in 12..60 "Dentes da borda"
+  param dente_alt: length = 0.3 in 0.2..2 "Altura dos dentes"
+  param chanfro_borda: length = 2 in 0.5..3 "Chanfro da borda"
+  param dente_larg: length = 1 in 0.8..2 "Largura dos dentes"
+  param porca_s: length = 12.9 in 10..17 "Porca M8, entre faces inclinadas"
+  param porca_aperto: length = 12.3 in 10..17 "Porca, entre faces de cima e de baixo"
+  param porca_prof: length = 6.15 in 4..8 "Profundidade da porca"
+  param furo_d: length = 9.3 in 7..11 "Furo da barra"
+  param chanfro_furo: length = 2 in 0..3 "Chanfro do furo"
+  param pos_y: length = -57.22 in -110..-50 "Posição da face da porca no braço"
+  let eixo_z = m.barra_z
+
+  // Disco com as bordas chanfradas.
+  sketch disco_plano on xz(-pos_y) { nucleo = circle(d: diametro - 2 * dente_alt, center: [0, eixo_z]) }
+  disco = extrude(disco_plano, espessura)
+  bordas = chamfer(edges(disco.start + disco.end, disco.sides), chanfro_borda)
+
+  // Dentes para girar o contrapeso com o dedo.
+  sketch dentes_plano on xz(-pos_y) {
+    dente = rect(dente_larg, 4, center: [0, diametro / 2 - 2])
+    outline = move(spin(dente, count: dentes), by: [0, eixo_z])
+  }
+  serrilha = extrude(dentes_plano, espessura)
+
+  // Alojamento da porca, com entrada chanfrada.
+  let meia = porca_aperto / 2
+  let canto = porca_s / 2 / cos(30 deg)
+  let topo = canto - meia * tan(30 deg)
+  sketch porca_plano on xz(-pos_y) {
+    sextavado = polygon([[-canto, eixo_z], [-topo, eixo_z - meia], [topo, eixo_z - meia], [canto, eixo_z], [topo, eixo_z + meia], [-topo, eixo_z + meia]])
+  }
+  porca = cut(porca_plano, from: -porca_prof, depth: porca_prof)
+  entrada = chamfer(edges(disco.start, porca.walls), 0.95)
+  furo = hole(disco.front, at: [0, eixo_z], d: furo_d, countersink_d: furo_d + 2 * chanfro_furo)
+
+  frame braco = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

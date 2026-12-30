@@ -1,0 +1,21 @@
+Ref,Qtd,Valor,Encapsulamento,Observação
+U1,1,ESP32-C3 SuperMini,módulo,Você já tem. Soldar pelo verso da placa
+U2,1,TMC2209 StepStick,módulo,Você já tem. Soldar sem soquete alto
+PS1,1,RECOM R-78E5.0-1.0,SIP-3,"Ou compatível de 5 V e 1 A com pinos entrada, GND, saída. O conversor atual pode ser ligado por fios nos mesmos furos"
+D1,1,SS34,SMA,Proteção contra 12 V invertido
+D2,1,SS14,SMA,Isola o USB do ESP32 dos 5 V da placa
+C1,1,100 uF 35 V,"radial Ø8, passo 3,5 mm",Alimentação do motor
+C2,1,220 uF 10 V,"radial Ø6,3, passo 2,5 mm",O R-78E aceita no máximo 220 uF na saída
+C3,1,100 nF 50 V,0805,
+"C4, C5",2,100 nF,0805,
+C6,1,10 uF 25 V,0805,
+R1,1,10 k,0805,Mantém o driver desligado na partida
+R2,1,1 k,0805,Série da UART
+R3,1,1 k,0805,Segura o sinal do servo em zero
+"R4, R5",2,4k7,0805,Pull-up do I2C
+J1,1,Phoenix PT 1.5/2-5.0-H,"borne 2 vias, 5 mm",12 V vindo da chave
+J2,1,JST B4B-XH-A,"XH 4 vias, 2,5 mm",Motor
+J3,1,JST B4B-PH-K,"PH 4 vias, 2 mm",Sensor MT6701
+J4,1,Barra de pinos 1x3,"2,54 mm",Servo
+"JP1, JP2",2,Ponte de solda,na placa,Deixar abertas
+"H1, H2, H3",3,Parafuso M2,,Exigem ressaltos na base do braço

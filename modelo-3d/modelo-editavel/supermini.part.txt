@@ -1,0 +1,16 @@
+partdown 2
+part "ESP32-C3 SuperMini (referência)" {
+  use m = part("mestre.part")
+  material "FR4"
+  color "#1f6f43"
+  bought
+  designation "Placa ESP32-C3 SuperMini, 22,5 × 18 mm"
+  let comprimento = m.placa_comp
+  let largura = m.placa_larg
+  // O USB-C (3,2 mm de altura) fica centrado na janela da traseira da caixa.
+  sketch placa_plano on xy(-24.8) { placa = rect(largura, comprimento, center: [33.13, -78.94 + comprimento / 2]) }
+  placa = extrude(placa_plano, 1.6)
+  sketch usb_plano on xy(-24.79) { usb = rect(9, 7.4, center: [33.13, -76.34]) }
+  usb = extrude(usb_plano, 3.21, down: true)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

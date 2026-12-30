@@ -1,0 +1,13 @@
+partdown 2
+part "Linha do anti-skating (trecho que corre)" {
+  material "Nylon"
+  color "#2f6fd6"
+  bought
+  designation ""
+
+  // Mesma linha: este trecho entra no outro quando o braço volta ao repouso.
+  param comprimento: length = 24 in 5..100 "Comprimento do trecho"
+  sketch fio_plano on xy(0.25) { fio = circle(d: 0.4) }
+  fio = extrude(fio_plano, comprimento - 0.25)
+  frame inicio = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -55,6 +55,7 @@ Este repositório contém o firmware de um projeto de **Toca-discos Inteligente 
 Os modelos 3D necessários para impressão estão disponíveis em `assets/stl`. Baixe o arquivo ZIP com todos os STLs ou o projeto 3MF antes de imprimir:
 * [Baixar todos os arquivos STL (ZIP)](assets/stl/gira-stl.zip)
 * [Baixar projeto 3MF](assets/stl/GIRA.3mf)
+* [Modelo 3D editável, com histórico de versões](modelo-3d/README.md) e [rascunho da placa de circuito](placa/LEIA-ME.md)
 
 ## � Esquemáticos e Documentação
 Os esquemáticos de conexão estão disponíveis em [assets/Schematics.pdf](assets/Schematics.pdf). Baixe-o antes de conectar os componentes.

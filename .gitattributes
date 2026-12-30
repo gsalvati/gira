@@ -1,0 +1,6 @@
+# STEP e STL são gerados a partir do modelo editável: sem diff linha a linha.
+*.step -text -diff linguist-generated
+*.stl binary
+# Fonte do modelo 3D e arquivos do KiCad: guardar byte a byte, com diff.
+modelo-3d/modelo-editavel/** -text diff
+placa/kicad/** -text diff

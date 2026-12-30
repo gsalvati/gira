@@ -1,0 +1,30 @@
+partdown 2
+part "Miolo do anti-skating" {
+  material "PLA"
+  color "#e8e6df"
+  made by print(walls: 3, infill: 100)
+
+  param largura: length = 4.15 in 3.5..6 "Largura (corre no rasgo)"
+  param comprimento: length = 5 in 4..10 "Comprimento"
+  param altura: length = 8 in 6..12 "Altura"
+  param raio: length = 2 in 0.5..2.4 "Raio do topo"
+  param parafuso_d: length = 3 in 2.4..3.4 "Furo do parafuso de ajuste"
+  param linha_d: length = 1.6 in 0.8..2.5 "Furo da linha"
+  param linha_h: length = 1.69 in 1..3 "Linha abaixo do topo"
+  param parafuso_h: length = 5.5 in 4..7 "Parafuso abaixo do topo"
+  param pos_y: length = -27.24 in -29.5..-17 "Posição no rasgo (regula a força)"
+  param topo_z: length = -8.5 in -10..-6 "Altura do topo"
+
+  // Bloquinho que o parafuso de ajuste leva ao longo do rasgo.
+  sketch bloco_plano on yz(-largura / 2) {
+    bloco = rect(comprimento, altura, center: [pos_y, topo_z - altura / 2], corner: [0, 0, raio, raio])
+  }
+  bloco = extrude(bloco_plano, largura)
+
+  // Furo por onde passa a linha do peso.
+  frame lado = place(origin: [largura / 2, pos_y, topo_z - linha_h], z: [1, 0, 0], x: [0, 1, 0])
+  furo_linha = hole(lado, at: [0, 0], d: linha_d)
+  // Furo do parafuso M3 de ajuste.
+  furo_parafuso = hole(bloco.front, at: [0, topo_z - parafuso_h], d: parafuso_d)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,2 @@
+(fp_lib_table (version 7)
+ (lib (name "gira")(type "KiCad")(uri "${KIPRJMOD}/gira.pretty")(options "")(descr "Gira")))

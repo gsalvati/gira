@@ -1,0 +1,63 @@
+partdown 2
+part "Base do lift" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#2b2d31"
+  made by print(walls: 3, infill: 30)
+
+  let haste_x = m.lift_x
+  let haste_y = m.lift_y
+  let haste_d = m.lift_d
+  param folga: length = 0.15 in 0.1..0.4 "Folga por lado"
+  param torre_d: length = 12 in 10..16 "Diâmetro da torre"
+  param torre_topo: length = -6.95 in -14..-4 "Topo da torre"
+  param furo_fundo: length = -46.1 in -46.4..-40 "Fundo do furo da torre"
+  param janela_y0: length = 37.38 in 34..39 "Janela do pino, início"
+  param janela_y1: length = 42.08 in 40..46 "Janela do pino, fim"
+  param janela_base: length = -37.3 in -42..-30 "Base da janela"
+  param pe_topo: length = -38 in -42..-34 "Topo do pé"
+  param pe_base: length = -47 in -48..-44 "Base do pé"
+  param base_raio: length = 20.1 in 18..22 "Raio que encosta na base do braço"
+  param parafuso_d: length = 3 in 2.4..3.4 "Furo do parafuso"
+  param cabeca_d: length = 5.5 in 5..7 "Alojamento da cabeça"
+
+  // Aba que abraça o cilindro da base do braço.
+  sketch aba_plano on xy(pe_base) { aba = rect(11, 6, center: [-4.5, 19], corner: [0, 0, 0, 4]) }
+  aba = extrude(aba_plano, pe_topo - pe_base)
+  sketch cilindro on xz {
+    meio = polygon([[0, pe_base - 1], [base_raio - 5, pe_base - 1], [base_raio, pe_base + 4], [base_raio, 0], [0, 0]])
+  }
+  encosto = cut(cilindro, axis: y)
+
+  // Pé que contorna o servo até a torre.
+  sketch pe_plano on xy(pe_base) {
+    outline = polygon([[0, 13.69], [6.85, 13.69], [6.85, 31.47], [18.82, 31.47], [19.43, 33.73], [19.43, 40], [0, 40]], corner: [0, 0, 3, 0, 0, 0, 6])
+  }
+  pe = extrude(pe_plano, pe_topo - pe_base)
+
+  // Torre que guia a haste do lift.
+  sketch torre_plano on xy(pe_base + 0.05) { torre = circle(d: torre_d, center: [haste_x, haste_y]) }
+  torre = extrude(torre_plano, torre_topo - pe_base - 0.05)
+  torre_borda = fillet(edges(torre.end, torre.sides), 1.9)
+  let hr = haste_d / 2 + folga
+  sketch furo_plano on xy(torre_topo) {
+    furo = circle(r: hr, center: [haste_x, haste_y]) + polygon([[haste_x, haste_y - 1.01], [haste_x + 4.58, haste_y - 1.01], [haste_x + 4.58, haste_y + 0.56], [haste_x + 3.24, haste_y + 1.54], [haste_x, haste_y + 1.54]])
+  }
+  furo = cut(furo_plano, depth: torre_topo - furo_fundo)
+
+  // Janela por onde passa o pino do servo.
+  sketch janela_plano on yz(haste_x - 10) {
+    janela = rect(janela_y1 - janela_y0, 40, center: [(janela_y0 + janela_y1) / 2, janela_base + 20], corner: [1.99, 1.99, 0, 0])
+  }
+  janela = cut(janela_plano, from: -10, depth: 10)
+
+  // Rebaixo onde o braço do servo desce.
+  sketch rebaixo_plano on yz(6.85) {
+    rebaixo = polygon([[29.5, -42.2], [32.2, -41.22], [38.99, -39.93], [39.47, -40.32], [48, -38.5], [48, -30], [29.5, -30]])
+  }
+  rebaixo = cut(rebaixo_plano, from: -6.79, depth: 6.79)
+
+  // Parafuso que prende na base do braço.
+  furo_parafuso = hole(pe.start, at: [3.51, 16.69, pe_base], d: parafuso_d, counterbore_d: cabeca_d, counterbore_depth: 3)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

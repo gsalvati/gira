@@ -1,0 +1,25 @@
+partdown 2
+// Pino que centra o disco. Entra por baixo do prato e fica preso pelo acoplamento.
+part "Pino central" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#e8e6e0"
+  made by print(walls: 4, infill: 100)
+  or made by machine, material "6061-T6"
+  param pino_altura: length = 15 in 8..20 "Altura acima do prato"
+  param flange_d: length = 11.42 in 10..11.6 "Diâmetro do flange"
+  param eixo_folga: length = 1 in 0.5..3 "Folga entre a ponta do eixo do motor e o fundo do furo"
+  let topo = -m.cubo_h
+  let rp = m.pino_d / 2
+  sketch perfil on xz {
+    meia = path([0, topo - 1.9], line([flange_d / 2 - 1.9, topo - 1.9]), line([flange_d / 2, topo]), line([rp, topo]), line([rp, pino_altura - 3]), arc([rp - 3, pino_altura], radius: 3, way: ccw), line([0, pino_altura]))
+  }
+  corpo = revolve(perfil, axis: y)
+  // O fundo do furo segue o comprimento do eixo do motor, mais a folga.
+  let fundo_furo = m.motor_topo_z + m.motor_ressalto_h + m.motor_eixo_l + eixo_folga
+  sketch eixo_plan on xy(fundo_furo) {
+    outline = circle(d: m.eixo_furo_d) - rect(10, 5, center: [0, -m.eixo_plano - 2.5])
+  }
+  furo_eixo = cut(eixo_plan, depth: fundo_furo - topo + 5)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

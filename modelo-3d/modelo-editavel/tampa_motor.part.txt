@@ -1,0 +1,73 @@
+partdown 2
+// Fixa o motor por cima e aloja o rolamento do prato. Encaixa atrás na base e parafusa na frente.
+part "Tampa do motor" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#2b2d31"
+  made by print(walls: 4, infill: 40)
+  or made by print(process: "SLS"), material "PA12"
+  param teto: length = 3 in 2.4..5 "Espessura sobre o flange do motor"
+  param saia: length = 3.2 in 2.8..5 "Altura do topo acima do flange"
+  param gola_parede: length = 2.41 in 2..4 "Parede da gola do rolamento"
+  param folga_rolam: length = 0.18 in 0.05..0.4 "Folga do rolamento (diâmetro)"
+  param ressalto_d: length = 22 in 22..24 "Furo do ressalto do motor"
+  param cabeca_d: length = 6.5 in 5.5..7 "Rebaixo da cabeça do parafuso do motor"
+  param cabeca_z: length = 2.2 in 1.6..3 "Material sob a cabeça do parafuso"
+  param frente_paraf_y: length = -31.55 in -33..-30.5 "Parafuso da frente: posição em Y"
+
+  let topo = m.motor_topo_z + saia
+  let assento = m.motor_topo_z + teto
+  let gola_ri = (m.rolam_ext_d + folga_rolam) / 2
+  let gola_re = gola_ri + gola_parede
+  let gola_z = assento + m.rolam_h + 0.2
+  let meio_y = (m.caixa_tras_y - m.caixa_frente_y) / 2
+  let comp_y = m.caixa_tras_y + m.caixa_frente_y
+
+  sketch corpo_plan on xy(m.junta_z) { outline = rect(m.caixa_l, comp_y, center: [0, meio_y], corner: 6) }
+  corpo = extrude(corpo_plan, topo - m.junta_z)
+  borda = fillet(edges(corpo.top, corpo.sides), 4)
+
+  // Gola do rolamento, com concordância larga até o topo da tampa.
+  sketch gola_plan on xz {
+    meia = path([0, topo - 3], line([gola_re + 6.8, topo - 3]), line([gola_re + 6.8, topo]), arc([gola_re, topo + 7], radius: 7, way: cw), line([gola_re, gola_z - 1]), arc([gola_re - 1, gola_z], radius: 1, way: ccw), line([0, gola_z]))
+  }
+  gola = revolve(gola_plan, axis: y)
+
+  // Assento do rolamento e passagem do ressalto do motor.
+  sketch rolam_plan on xy(gola_z) { furo = circle(r: gola_ri) }
+  assento_rolam = cut(rolam_plan, depth: gola_z - assento)
+  sketch ressalto_plan on xy { furo = circle(d: ressalto_d) }
+  ressalto = cut(ressalto_plan)
+
+  // Alojamento do motor, com os cantos chanfrados do NEMA17.
+  let a = m.motor_vao / 2
+  let c = a - m.motor_canto
+  sketch motor_plan on xy(m.motor_topo_z) {
+    quadro = polygon([[-c, -a], [c, -a], [a, -c], [a, c], [c, a], [-c, a], [-a, c], [-a, -c]])
+    fio = slot(from: [-14.03, -a + 1], to: [-14.03, -22.08], width: 3.9)
+    outline = quadro + fio
+  }
+  motor_vao = cut(motor_plan, depth: 20)
+
+  // Quatro parafusos do motor. No STL antigo um deles estava 0,65 mm fora do padrão.
+  let furos = grid(center: [0, 0], count: [2, 2], step: [m.motor_furos, m.motor_furos])
+  sketch paraf_plan on xy { outline = repeat(circle(d: m.paraf_d), at: furos) }
+  paraf = cut(paraf_plan)
+  sketch cabeca_plan on xy(gola_z) { outline = repeat(circle(d: cabeca_d), at: furos) }
+  cabecas = cut(cabeca_plan, depth: gola_z - m.motor_topo_z - cabeca_z)
+
+  // Trava traseira: uma aba que desce e engancha na base.
+  let j = m.junta_z
+  sketch gancho_plan on yz {
+    perfil = polygon([[a, j + 2], [a, j - 2.8], [a + 0.6, j - 3.4], [a + 1.2, j - 3.4], [a + 2.1, j - 2.5], [a + 2.2, j - 2.1], [a + 1.65, j - 1.6], [a + 1.65, j + 2]])
+  }
+  gancho = extrude(gancho_plan, 30, both: true)
+
+  // Parafuso da frente, que prende a tampa na base.
+  sketch frente_plan on xy { furo = circle(d: m.paraf_d, center: [0, frente_paraf_y]) }
+  frente = cut(frente_plan)
+  sketch frente_cab_plan on xy(topo + 1) { furo = circle(d: 5.5, center: [0, frente_paraf_y]) }
+  frente_cabeca = cut(frente_cab_plan, depth: 5)
+
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

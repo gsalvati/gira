@@ -1,0 +1,27 @@
+partdown 2
+part "Driver TMC2209 (referência)" {
+  material "FR4"
+  color "#2b3fd0"
+  bought
+  designation "Módulo TMC2209 com dissipador (medidas nominais do formato StepStick)"
+  param comp: length = 20.3 in 18..24 "Módulo, comprimento"
+  param larg: length = 15.2 in 14..18 "Módulo, largura"
+  param topo_z: length = -28.6 in -32..-27 "Face da placa perfurada"
+  param pino_alt: length = 2.5 in 2..9 "Altura da barra de pinos"
+  param dissipador_alt: length = 11 in 5..13 "Altura do dissipador (estimada pela foto)"
+  let cx = 19.5
+  let cy = -34.9
+  // Duas barras de pinos soldadas na placa perfurada.
+  sketch pinos_plano on xy(topo_z) { barras = rect(comp, 2.4, center: [cx, cy - 6.35]) + rect(comp, 2.4, center: [cx, cy + 6.35]) }
+  pinos = extrude(pinos_plano, pino_alt, down: true)
+  sketch modulo_plano on xy(topo_z - pino_alt) { modulo = rect(comp, larg, center: [cx, cy]) }
+  modulo = extrude(modulo_plano, 1.6, down: true)
+  // Dissipador com aletas ao longo do módulo.
+  sketch dissipador_plano on xy(topo_z - pino_alt - 1.59) { dissipador = rect(15, 14, center: [cx + 2.2, cy]) }
+  dissipador = extrude(dissipador_plano, dissipador_alt, down: true)
+  sketch vaos_plano on xy(topo_z - pino_alt - 1.6 - dissipador_alt) { vaos = repeat(rect(16, 1.4, center: [cx + 2.2, cy]), at: row(from: [0, -5.2], to: [0, 5.2], count: 5)) }
+  vaos = cut(vaos_plano, from: -0.1, depth: 0.1)
+  sketch vaos2_plano on xy(topo_z - pino_alt - 4.1) { vaos2 = repeat(rect(16, 1.4, center: [cx + 2.2, cy]), at: row(from: [0, -5.2], to: [0, 5.2], count: 5)) }
+  vaos2 = cut(vaos2_plano, depth: dissipador_alt)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

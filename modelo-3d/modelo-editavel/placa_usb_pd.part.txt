@@ -1,0 +1,16 @@
+partdown 2
+part "Entrada de força USB-C PD (referência)" {
+  material "FR4"
+  color "#205c8a"
+  bought
+  designation "Placa USB-C PD ajustada para 12 V (tamanho estimado pelo encaixe da caixa)"
+  param comp: length = 20.5 in 16..20.8 "Comprimento (estimado pelo encaixe)"
+  param larg: length = 11 in 9.5..11.8 "Largura (estimada pelo encaixe)"
+  param esp: length = 1 in 0.8..1.6 "Espessura"
+  // Placa em pé, com o conector na janela vertical da traseira.
+  sketch placa_plano on yz(44.45) { placa = rect(comp, larg, center: [-80.1 + comp / 2, -29.05]) }
+  placa = extrude(placa_plano, esp)
+  sketch usb_plano on yz(45.44) { usb = rect(7.4, 8.9, center: [-79, -29.05]) }
+  usb = extrude(usb_plano, 3.2)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

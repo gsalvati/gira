@@ -1,0 +1,24 @@
+partdown 2
+part "Capa do peso" {
+  material "PLA"
+  color "#f26a1b"
+  made by print(walls: 2, infill: 100)
+
+  param diametro: length = 10 in 9..16 "Diâmetro externo"
+  param altura: length = 12 in 8..20 "Altura"
+  param sextavado_s: length = 7.74 in 5..13 "Peso sextavado, entre faces"
+  param fundo: length = 2 in 1..4 "Espessura do topo"
+  param linha_d: length = 0.75 in 0.5..1.5 "Furo da linha"
+  param giro: angle = 30.8 in 0..60 "Giro do sextavado"
+  param pos_x: length = 73.99 in 60..85 "Posição X"
+  param pos_y: length = -27.27 in -40..-15 "Posição Y"
+  param topo_z: length = -23 in -40..-10 "Altura do topo"
+
+  // Copo que veste a porca ou barra usada como peso.
+  sketch copo_plano on xy(topo_z) { copo = circle(d: diametro, center: [pos_x, pos_y]) }
+  copo = extrude(copo_plano, altura, down: true)
+  sketch vazio_plano on xy(topo_z - altura) { vazio = move(turn(ngon(6, across: sextavado_s), giro), by: [pos_x, pos_y]) }
+  vazio = cut(vazio_plano, from: -(altura - fundo), depth: altura - fundo)
+  furo_linha = hole(copo.start, at: [pos_x, pos_y], d: linha_d)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

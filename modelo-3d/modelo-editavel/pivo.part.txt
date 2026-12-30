@@ -1,0 +1,63 @@
+partdown 2
+part "Pivô" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#3a3d42"
+  made by print(walls: 4, infill: 50)
+
+  param cabeca_d: length = 25 in 22..32 "Diâmetro da cabeça"
+  param cabeca_topo: length = 22 in 18..26 "Altura do topo"
+  param cabeca_base: length = -8 in -12..0 "Altura da base da cabeça"
+  param garfo_vao: length = 14 in 12.4..18 "Vão do garfo"
+  param garfo_fundo: length = 6 in 0..7 "Altura do fundo do garfo"
+  let eixo_z = m.eixo_h_z
+  param eixo_d: length = 2.5 in 2.4..3.2 "Furo do parafuso do eixo (rosca no plástico)"
+  param rebaixo_d: length = 16 in 14..20 "Alívio para o cubo do braço"
+  param rebaixo_z: length = 19 in 16..22 "Altura do alívio"
+  let colo_d = m.colo_d
+  param colo_base: length = -20.9 in -24..-18 "Altura do ombro do rolamento"
+  let ponta_d = m.rol_pivo_int
+  param ponta_base: length = -41.7 in -46..-36 "Altura da ponta"
+  param ima_d: length = 6.1 in 6..6.4 "Diâmetro do ímã do MT6701"
+  param ima_prof: length = 2.1 in 1.5..3.5 "Profundidade do ímã"
+  param fio_d: length = 3.3 in 2..4 "Furo lateral do colo"
+  param fio_z: length = -16 in -19..-14 "Altura do furo lateral"
+  param raio_base: length = 5 in 0.5..6 "Raio entre a cabeça e o colo"
+
+  // Corpo torneado: cabeça, colo e ponta em um só perfil.
+  sketch meio_perfil on xz {
+    meio = path([0, ponta_base], line([ponta_d / 2, ponta_base]), line([ponta_d / 2, colo_base]), line([colo_d / 2, colo_base]), line([colo_d / 2, cabeca_base - raio_base]), arc([colo_d / 2 + raio_base, cabeca_base], center: [colo_d / 2 + raio_base, cabeca_base - raio_base], way: cw), line([cabeca_d / 2, cabeca_base]), line([cabeca_d / 2, cabeca_topo]), line([0, cabeca_topo]))
+  }
+  corpo = revolve(meio_perfil, axis: y)
+
+  // Garfo onde o braço bascula, com rampas na frente e atrás.
+  sketch vao_plano on yz(-garfo_vao / 2) {
+    vao = polygon([[-20, garfo_fundo - 5], [20, garfo_fundo - 5], [20, cabeca_topo + 1], [-20, cabeca_topo + 1]])
+  }
+  vao = cut(vao_plano, from: -garfo_vao, depth: garfo_vao)
+
+  // Fundo cônico do garfo, que dá folga ao braço quando ele bascula.
+  sketch cone_plano on xz {
+    cone = polygon([[0, garfo_fundo - 5.5], [cabeca_d / 2, garfo_fundo - 5.5], [cabeca_d / 2, garfo_fundo - 5], [cabeca_d / 2 - 5, garfo_fundo], [0, garfo_fundo]])
+  }
+  cone = revolve(cone_plano, axis: y)
+
+  // Alívio circular para o cubo do braço.
+  sketch alivio_plano on xy(cabeca_topo) { disco = circle(d: rebaixo_d) }
+  alivio = cut(alivio_plano, depth: cabeca_topo - rebaixo_z)
+
+  // Eixo horizontal: um parafuso de cada lado.
+  frame lado = place(origin: [cabeca_d / 2, 0, eixo_z], z: [1, 0, 0], x: [0, 1, 0])
+  furos_eixo = hole(lado, at: [0, 0], d: eixo_d)
+
+  // Ímã lido pelo sensor de ângulo.
+  sketch ima_plano on corpo.bottom { ima = circle(d: ima_d) }
+  aloj_ima = cut(ima_plano, depth: ima_prof)
+
+  // Furo radial do colo.
+  frame lado_colo = place(origin: [colo_d / 2, 0, fio_z], z: [1, 0, 0], x: [0, 1, 0])
+  furo_colo = hole(lado_colo, at: [0, 0], d: fio_d, depth: colo_d / 2 + 0.24, point: 118 deg)
+
+  frame base = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame braco = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

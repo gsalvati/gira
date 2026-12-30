@@ -1,0 +1,14 @@
+partdown 2
+part "Parafuso de aterramento (referência)" {
+  material "Steel"
+  color "#c3c7cc"
+  bought
+  designation "Parafuso M2 (comprimento suposto)"
+  use b = part("base_tonearm.part")
+  param comp: length = 6 in 4..12 "Comprimento (suposto)"
+  sketch haste_plano on xz(84.2) { haste = circle(d: 1.8, center: [b.rca_x, -25.43]) }
+  haste = extrude(haste_plano, comp - 1, down: true)
+  sketch cabeca_plano on xz(84.2) { cabeca = circle(d: 3.6, center: [b.rca_x, -25.43]) - circle(d: 1.6, center: [b.rca_x, -25.43]) }
+  cabeca = extrude(cabeca_plano, 1.4)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

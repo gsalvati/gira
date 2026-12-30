@@ -1,0 +1,42 @@
+partdown 2
+part "Suporte do peso" {
+  material "PLA"
+  color "#e8e6df"
+  made by print(walls: 3, infill: 50)
+
+  param largura: length = 7 in 6..12 "Largura da base"
+  param largura_haste: length = 5 in 4..8 "Largura da haste"
+  param pino_d: length = 1.8 in 1.4..2.2 "Diâmetro dos pinos (grade da base)"
+  param pino_comp: length = 3.1 in 2..4 "Comprimento dos pinos"
+  param pino_passo_z: length = 2.6 in 2.4..3.2 "Passo vertical dos pinos"
+  param pino_passo_y: length = 3 in 2.8..3.4 "Passo horizontal dos pinos"
+  param olhal_d: length = 3 in 2..4 "Furo do olhal da linha"
+  param olhal_ext: length = 4.5 in 4..6 "Diâmetro externo do olhal"
+  param face_x: length = 52.585 in 48..60 "Face que encosta na base"
+  param centro_y: length = -27.33 in -40..-15 "Centro do suporte"
+  param olhal_z: length = -1.63 in -8..6 "Altura do olhal"
+
+  // Base e braço inclinado, em um só perfil lateral.
+  sketch base_plano on xz(-centro_y - largura / 2) {
+    base = polygon([[face_x, -43.17], [face_x + 2.9, -43.17], [face_x + 2.9, -20.5], [face_x - 2.1, -18.17], [face_x - 7.1, -18.17], [face_x - 7.1, -19.9], [face_x - 2.56, -19.9], [face_x, -22.46]], corner: [0, 1, 0, 1, 1, 0, 0, 0])
+  }
+  base = extrude(base_plano, largura)
+  cantos = chamfer(edges(base.side(base.edge[1]), base.start + base.end), 0.99)
+  sketch haste_plano on xz(-centro_y - largura_haste / 2) {
+    haste = polygon([[face_x + 1, -30], [face_x + 2.9, -28.94], [face_x + 3.41, -28.17], [face_x + 4.88, -15.95], [face_x + 13.9, olhal_z - 0.6], [face_x + 11.9, olhal_z - 1.64], [face_x + 5.32, -9.53], [face_x - 1.4, -18.3], [face_x + 0.5, -21]])
+  }
+  haste = extrude(haste_plano, largura_haste)
+
+  // Olhal por onde a linha desce até o peso.
+  sketch olhal_plano on yz(face_x + 11.9) { olhal = circle(d: olhal_ext, center: [centro_y, olhal_z]) }
+  olhal = extrude(olhal_plano, 2)
+  sketch furo_plano on yz(face_x + 11) { furo = circle(d: olhal_d, center: [centro_y, olhal_z]) }
+  furo_olhal = cut(furo_plano, from: -4, depth: 4)
+
+  // Pinos que entram na grade de ventilação da base.
+  sketch pinos_plano on yz(face_x - pino_comp) {
+    pinos = repeat(circle(d: pino_d), at: grid(center: [centro_y, -33.6], count: [2, 6], step: [pino_passo_y, pino_passo_z]))
+  }
+  pinos = extrude(pinos_plano, pino_comp + 0.5)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

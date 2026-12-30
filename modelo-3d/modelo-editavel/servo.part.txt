@@ -1,0 +1,17 @@
+partdown 2
+part "Servo Henge MD922 (referência)" {
+  material "ABS"
+  color "#2f6fd0"
+  bought
+  designation "Servo Henge MD922, corpo de 22,5 × 11,5 × 24,6 mm"
+  sketch corpo_plano on yz(16.64) { corpo = rect(11.5, 22.5, center: [22.14, -30.67], corner: 0.5) }
+  corpo = extrude(corpo_plano, 24.6)
+  // Abas e furos seguem o servo do modelo antigo; a conferir no servo real.
+  sketch orelha_plano on yz(19.24) { orelha = rect(12, 32.6, center: [22.14, -30.67]) - circle(d: 2, center: [22.14, -44.57]) - circle(d: 2, center: [22.14, -16.77]) }
+  orelha = extrude(orelha_plano, 2.1)
+  sketch redutor_plano on yz(12.64) { redutor = circle(d: 11.5, center: [22.14, -36.42]) }
+  redutor = extrude(redutor_plano, 4.1)
+  sketch eixo_plano on yz(10.24) { eixo = circle(d: 4.7, center: [22.14, -36.42]) }
+  eixo = extrude(eixo_plano, 2.5)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,117 @@
+partdown 2
+// Caixa do motor, compartimento da eletrônica e viga até a base do braço, em uma peça só.
+part "Base" {
+  use m = part("mestre.part")
+  use t = part("tampa_motor.part")
+  material "PLA"
+  color "#2b2d31"
+  made by print(walls: 4, infill: 25)
+  or made by print(process: "SLS"), material "PA12"
+  param piso: length = 3.6 in 2.4..5 "Espessura do piso do motor"
+  param teto_mcu: length = 2 in 1.6..4 "Teto do compartimento da eletrônica"
+  param tampa_mcu_h: length = 2 in 1.6..3 "Espessura da tampa da eletrônica"
+  param canal_l: length = 5.4 in 4..8 "Canal de fios: largura"
+  param canal_h: length = 6 in 4..8 "Canal de fios: altura"
+  param aletas: count = 6 in 0..6 "Aberturas de ventilação por lado"
+  let braco_furos = m.braco_fixa_dist
+
+  let a = m.motor_vao / 2
+  let c = a - m.motor_canto
+  let f = m.fundo_z
+  let xl = m.caixa_l / 2
+  let vt = m.braco_y + m.viga_l / 2
+  let vf = m.braco_y - m.viga_l / 2
+  // As duas diagonais a 45 graus que ligam a caixa à viga.
+  let de = 12.2
+  let df = 68.4
+
+  // Contorno mestre da peça inteira, até a altura da viga.
+  sketch planta on xy(f) {
+    outline = polygon([[-xl, m.caixa_tras_y], [xl, m.caixa_tras_y], [xl, xl - df], [vf + df, vf], [m.viga_fim_x, vf], [m.viga_fim_x, vt], [vt + de, vt], [-xl, -xl - de]], corner: [6, 6, 5, 5, 0, 0, 5, 5])
+  }
+  corpo = extrude(planta, m.viga_topo_z - f)
+  // Caixa do motor, mais alta.
+  sketch caixa_plan on xy(f) {
+    outline = rect(m.caixa_l, m.caixa_tras_y + m.caixa_frente_y, center: [0, (m.caixa_tras_y - m.caixa_frente_y) / 2], corner: 6)
+  }
+  caixa = extrude(caixa_plan, m.junta_z - f)
+
+  // Bordas arredondadas. A concordância interna fica entre a caixa e a viga.
+  concordancia = fillet(edges(corpo.top, caixa.sides, concave), 6.5)
+  borda_topo = fillet(edges(corpo.top, corpo.sides, convex), m.raio_borda)
+  borda_fundo = fillet(edges(corpo.bottom, corpo.sides + caixa.sides), m.raio_borda)
+
+  // Ponta reta da viga, com duas abas que apoiam a base do braço.
+  let px = m.viga_fim_x
+  sketch ponta_plan on xy(f) { outline = rect(4, m.viga_l, center: [px + 2, m.braco_y]) }
+  ponta = extrude(ponta_plan, m.viga_topo_z - f)
+  sketch abas_plan on xy(f) { largas = rect(3.8, 23.1, center: [px - 1.9, m.braco_y])
+    raiz = rect(2, m.viga_l, center: [px, m.braco_y])
+    outline = largas + raiz }
+  abas = extrude(abas_plan, 2)
+
+  // Alojamento do motor.
+  sketch motor_plan on xy(m.junta_z) {
+    quadro = polygon([[-c, -a], [c, -a], [a, -c], [a, c], [c, a], [-c, a], [-a, c], [-a, -c]])
+    funil = polygon([[-15.1, -a + 1], [-15.1, -a], [-9.1, -a - 6], [-9.1, -a - 6.4], [9.1, -a - 6.4], [9.1, -a - 6], [15.1, -a], [15.1, -a + 1]])
+    outline = quadro + funil
+  }
+  motor_vao = cut(motor_plan, depth: m.junta_z - f - piso)
+  // Rampa por onde os fios descem do motor para a eletrônica.
+  let teto = m.viga_topo_z - teto_mcu
+  sketch rampa_plan on yz {
+    perfil = polygon([[-a - 5, m.junta_z - 3], [-a - 6.4, m.junta_z - 3], [-30.2, -32.45], [-38.3, -35.85], [-39.45, teto], [-39.45, f + 2], [-a - 5, f + 2]])
+  }
+  rampa = cut(rampa_plan, depth: 18.2, both: true)
+  // Rebaixo do piso para o conector do motor, e abertura por baixo.
+  sketch conector_plan on yz {
+    perfil = polygon([[-15.2, f + piso + 1], [-15.2, f + piso], [-16.8, f + 2], [-38, f + 2], [-38, f + piso + 1]])
+  }
+  conector = cut(conector_plan, depth: 18.2, both: true)
+  sketch abertura_plan on xy(f + 3) { outline = rect(16.2, 11, center: [0, -32.15]) }
+  abertura = cut(abertura_plan, depth: 10)
+
+  // Compartimento da eletrônica, aberto por baixo.
+  sketch mcu_plan on xy(teto) {
+    outline = polygon([[-59, m.braco_y + canal_l / 2], [-16.7, -m.caixa_frente_y], [20.78, -m.caixa_frente_y], [20.78, -39.7], [-21.6, m.braco_y - canal_l / 2], [-59, m.braco_y - canal_l / 2]])
+  }
+  mcu = cut(mcu_plan, depth: 20)
+  // Canal de fios até o braço.
+  sketch canal_plan on xy(f + canal_h) {
+    outline = rect(-58 - px + 5, canal_l, center: [(px - 5 - 58) / 2, m.braco_y])
+  }
+  canal = cut(canal_plan, depth: 20)
+
+  // Postes da tampa da eletrônica.
+  let postes = [[-16.21, -37.51], [-21.49, -81.17]]
+  sketch postes_plan on xy(f + tampa_mcu_h) { outline = repeat(circle(d: 4.2), at: postes) }
+  poste = extrude(postes_plan, teto - f - tampa_mcu_h + 0.5)
+  sketch pilotos_plan on xy(teto - 1.4) { outline = repeat(circle(d: 1.6), at: postes) }
+  pilotos = cut(pilotos_plan, depth: 20)
+
+  // Ventilação inclinada dos dois lados do motor.
+  sketch vent_plan on yz {
+    outline = repeat(slot(from: [-26.4, -30.05], to: [-19.04, -37.41], width: 2), at: row(from: [0, 0], to: [5.01 * (aletas - 1), 0], count: aletas))
+  }
+  ventilacao = cut(vent_plan)
+
+  // Encaixe da trava traseira da tampa do motor.
+  let j = m.junta_z
+  sketch trava_plan on yz {
+    perfil = polygon([[a - 1, j + 1], [a - 1, j - 3.55], [a + 0.55, j - 3.55], [a + 1.4, j - 3.5], [a + 2.2, j - 2.8], [a + 2.35, j - 2.2], [a + 1.8, j - 1.7], [a + 1.8, j + 1]])
+  }
+  trava = cut(trava_plan, depth: 30, both: true)
+
+  // Parafuso da frente da tampa do motor.
+  sketch frente_plan on xy(j) { furo = circle(d: m.paraf_d, center: [0, t.frente_paraf_y]) }
+  frente = cut(frente_plan, depth: 3)
+
+  // Dois parafusos que prendem a base do braço, com passagem da cabeça nas abas.
+  let bz = f + m.braco_fixa_alt
+  sketch braco_plan on yz(px + 11.2) { outline = repeat(circle(d: m.paraf_d), at: [[m.braco_y - braco_furos / 2, bz], [m.braco_y + braco_furos / 2, bz]]) }
+  braco = cut(braco_plan, depth: 20)
+  sketch braco_cab_plan on yz(px) { outline = repeat(circle(d: 5.5), at: [[m.braco_y - braco_furos / 2, bz], [m.braco_y + braco_furos / 2, bz]]) }
+  braco_cabecas = cut(braco_cab_plan, depth: 10)
+
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

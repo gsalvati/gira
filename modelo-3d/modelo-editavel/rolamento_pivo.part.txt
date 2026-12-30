@@ -1,0 +1,14 @@
+partdown 2
+part "Rolamento 6800" {
+  use m = part("mestre.part")
+  material "Steel"
+  color "#b9bec6"
+  bought
+  designation "Rolamento 6800, 10 × 19 × 5 mm"
+  let furo = m.rol_pivo_int
+  let fora = m.rol_pivo_ext
+  let largura = m.rol_pivo_l
+  sketch anel_plano on xy(-27) { anel = circle(d: fora) - circle(d: furo) }
+  anel = extrude(anel_plano, largura, down: true)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,75 @@
+partdown 2
+part "Tampa da base do braço" {
+  use m = part("mestre.part")
+  use b = part("base_tonearm.part")
+  material "ABS"
+  color "#f4f4f1"
+  made by print(walls: 3, infill: 20)
+
+  param fundo_z: length = -55 in -58..-53.5 "Fundo da tampa"
+  param piso_z: length = -52 in -52.4..-50 "Piso interno"
+  let junta_z = m.fundo_z
+  param aba_z: length = -45 in -46..-44 "Topo da aba de encaixe"
+  param chanfro: length = 4 in 1..5 "Chanfro da borda"
+  let x0 = b.caixa_x0 + 2
+  let x1 = b.caixa_x1 - 3.1
+  let y0 = b.caixa_y0 + 4.1
+  param parede: length = 2 in 1.6..3 "Parede"
+  let viga_x = b.ponta_x - 3.85
+  let viga_y = b.viga_y1 - 2.71
+  param parafuso_d: length = 3 in 2.4..3.4 "Furos dos parafusos"
+  param cabeca_d: length = 5.5 in 5..7 "Alojamento das cabeças"
+  let tampa_torre_dist = m.tampa_torre_dist
+
+  let alt = junta_z - fundo_z
+
+  // Torre e pé do lift, com a borda de baixo chanfrada.
+  sketch torre_plano on xy(junta_z) { torre = circle(d: 32) }
+  torre = extrude(torre_plano, alt, down: true)
+  torre_chanfro = chamfer(edges(torre.end, torre.sides), chanfro)
+  sketch pe_plano on xy(junta_z) {
+    pe = polygon([[-10, 5], [8, 5], [18.8, 31], [21, 34.5], [19.43, 39.99], [0, 39.99], [0, 22], [-10, 22]], corner: [0, 0, 0, 0, 0, 5.9, 2.9, 3.9])
+  }
+  pe = extrude(pe_plano, alt, down: true)
+  pe_chanfro = chamfer(edges(pe.end, pe.side(pe.edge[2]) + pe.side(pe.edge[4]) + pe.side(pe.edge[5]) + pe.side(pe.edge[6]) + pe.side(pe.edge[7])), chanfro)
+  sketch haste_plano on xy(junta_z) { haste = circle(d: 12, center: [19.43, 39.73]) }
+  haste = extrude(haste_plano, alt, down: true)
+  haste_chanfro = chamfer(edges(haste.end, haste.sides), chanfro)
+
+  // Recorte por onde desce a base do lift.
+  sketch recorte_plano on xy(junta_z) {
+    recorte = polygon([[8, 0], [30, 0], [30, 31.47], [6.85, 31.47], [6.85, 14.46], [8, 13.87]], corner: [0, 0, 0, 3, 0, 0])
+  }
+  recorte = cut(recorte_plano, depth: alt)
+
+  // Caixa e viga, em um contorno só.
+  sketch corpo_plano on xy(junta_z) {
+    contorno = polygon([[x0, y0], [x1, y0], [x1, -11.63], [viga_x, -11.63], [viga_x, viga_y], [5, viga_y], [5, 0], [x0, 0]])
+  }
+  corpo = extrude(corpo_plano, alt, down: true)
+  corpo_chanfro = chamfer(edges(corpo.end, corpo.side(contorno.edge[0]) + corpo.side(contorno.edge[1]) + corpo.side(contorno.edge[2]) + corpo.side(contorno.edge[3]) + corpo.side(contorno.edge[4]) + corpo.side(contorno.edge[7])), chanfro)
+
+  // Vão interno.
+  sketch vao_plano on xy(junta_z) {
+    caixa = polygon([[x0 + 3.1, y0 + parede], [x1 - parede, y0 + parede], [x1 - parede, -14.63], [viga_x - 3, -14.63], [viga_x - 3, viga_y - 3], [5, viga_y - 3], [5, 0], [x0 + 3.1, 0]]) - (circle(d: 34) & polygon([[-20, -20], [7.5, -20], [7.5, -8.7], [-20, -8.7]]))
+    sensor = circle(d: 26) & polygon([[-20, -8.7], [7.5, -8.7], [7.5, 8.7], [-20, 8.7]])
+  }
+  vao = cut(vao_plano, depth: junta_z - piso_z)
+
+  // Aba que entra na base do braço.
+  sketch aba_plano on xy(junta_z - 0.01) {
+    aba = polygon([[x0 + 1.1, y0], [x1, y0], [x1, -11.63], [viga_x, -11.63], [viga_x, viga_y], [7.6, viga_y], [7.6, viga_y - 3], [viga_x - 3, viga_y - 3], [viga_x - 3, -14.63], [x1 - parede, -14.63], [x1 - parede, y0 + parede], [x0 + 3.1, y0 + parede], [x0 + 3.1, -16.8], [x0 + 1.1, -16.25]])
+  }
+  aba = extrude(aba_plano, aba_z - junta_z + 0.01)
+
+  // Colunas dos parafusos.
+  sketch colunas_plano on xy(piso_z) {
+    esq = rect(4.83, 7.32, center: [-3.385, -49.11])
+    dir = rect(5.78, 7.32, center: [46.5, -49.11])
+  }
+  colunas = extrude(colunas_plano, aba_z - piso_z)
+  frame baixo = place(origin: [0, 0, fundo_z], z: [0, 0, -1], x: [1, 0, 0])
+  parafusos = hole(baixo, at: [[-4.9, 49.14], [47.49, 49.14], [-0.1, -tampa_torre_dist / 2], [-0.1, tampa_torre_dist / 2]], d: parafuso_d, counterbore_d: cabeca_d, counterbore_depth: 3)
+
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

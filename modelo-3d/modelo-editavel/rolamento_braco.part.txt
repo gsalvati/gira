@@ -1,0 +1,13 @@
+partdown 2
+part "Rolamento 623" {
+  material "Steel"
+  color "#b9bec6"
+  bought
+  designation "Rolamento 623, 3 × 10 × 4 mm"
+  param furo: length = 3 in 3..4 "Diâmetro interno"
+  param fora: length = 10 in 9..13 "Diâmetro externo"
+  param largura: length = 4 in 3..5 "Largura"
+  sketch anel_plano on yz(0) { anel = circle(d: fora) - circle(d: furo) }
+  anel = extrude(anel_plano, largura)
+  frame centro = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

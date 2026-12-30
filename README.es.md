@@ -55,6 +55,7 @@ Este repositorio contiene el firmware para un proyecto de **Tocadiscos Inteligen
 Los modelos 3D necesarios para imprimir están disponibles en `assets/stl`. Descarga el archivo ZIP con todos los STL o el proyecto 3MF antes de imprimir:
 * [Descargar todos los archivos STL (ZIP)](assets/stl/gira-stl.zip)
 * [Descargar proyecto 3MF](assets/stl/GIRA.3mf)
+* [Modelo 3D editable con historial de versiones](modelo-3d/README.md) y [borrador de la placa de circuito](placa/LEIA-ME.md) (en portugués)
 
 ## � Esquemáticos y documentación
 Los esquemáticos de cableado están disponibles en [assets/Schematics.pdf](assets/Schematics.pdf). Descárgalo antes de conectar los componentes.

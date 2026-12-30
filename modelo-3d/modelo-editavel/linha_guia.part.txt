@@ -1,0 +1,19 @@
+partdown 2
+part "Linha do anti-skating" {
+  material "Nylon"
+  color "#2f6fd6"
+  bought
+  designation "Linha de nylon fina, cerca de 0,3 mm, uns 20 cm (espessura suposta)"
+
+  // Desenhada mais grossa que a linha real, para aparecer. O trecho fino corre por dentro deste.
+  param comprimento: length = 66 in 5..100 "Comprimento do trecho"
+  param espessura: length = 0.72 in 0.5..0.74 "Espessura desenhada"
+  param no_d: length = 2.4 in 0.74..3 "Nó da ponta"
+  param no_recuo: length = 3.4 in 0..8 "Nó antes da origem"
+
+  sketch fio_plano on xy(-no_recuo) { fio = circle(d: espessura) - circle(d: 0.56) }
+  fio = extrude(fio_plano, comprimento + no_recuo)
+  sketch no_plano on xz { no = polygon([[0.28, -no_recuo - no_d / 2], [no_d / 3, -no_recuo - no_d / 3], [no_d / 2, -no_recuo], [no_d / 3, no_d / 3 - no_recuo], [0.28, no_d / 2 - no_recuo]]) }
+  no = revolve(no_plano, axis: y)
+  frame inicio = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

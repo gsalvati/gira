@@ -1,0 +1,40 @@
+partdown 2
+// Liga o eixo do motor ao prato e se apoia na pista interna do rolamento.
+part "Acoplamento do motor" {
+  use m = part("mestre.part")
+  use t = part("tampa_motor.part")
+  material "PLA"
+  color "#e8e6e0"
+  made by print(walls: 4, infill: 60)
+  or made by print(process: "SLS"), material "PA12"
+  param haste_folga: length = 0.3 in 0.1..0.5 "Folga entre a haste e o rolamento (diâmetro)"
+  param haste_base_z: length = -17 in -19..-14 "Altura da ponta da haste"
+  param aba_z: length = -11 in -12..-9 "Altura da saia externa"
+  param cabeca_d: length = 5.5 in 5..7 "Rebaixo da cabeça do parafuso"
+
+  let topo = -m.cubo_h
+  let base = topo - 3
+  let re = m.acopl_d / 2
+  // why: o apoio segue o topo do rolamento. No STL antigo ele invadia 0,1 mm do rolamento de 9 mm.
+  let apoio = m.motor_topo_z + t.teto + m.rolam_h
+  let rh = (m.rolam_int_d - haste_folga) / 2
+  // Meia seção: disco, haste do rolamento, apoio na pista interna e saia que cobre a gola da tampa.
+  sketch perfil on xz {
+    meia = path([0, topo - 2], line([3.85, topo - 2]), line([5.85, topo]), line([re, topo]), line([re, aba_z + 1]), line([re - 1, aba_z]), line([18.95, aba_z]), line([18.9, base - 1]), arc([16.5, base + 1.4], radius: 2.4, way: ccw), line([16.5, base]), line([8, base]), line([8, apoio]), line([rh, apoio]), line([rh, haste_base_z + 1.85]), line([rh - 1.85, haste_base_z]), line([0, haste_base_z]))
+  }
+  corpo = revolve(perfil, axis: y)
+  // Furo em D para o eixo do motor. O plano do D fica para a frente (-Y).
+  sketch eixo_plan on xy(0) {
+    outline = circle(d: m.eixo_furo_d) - rect(10, 5, center: [0, -m.eixo_plano - 2.5])
+  }
+  furo_eixo = cut(eixo_plan)
+  // Três parafusos, um para cada setor do prato.
+  let pontos = ring(center: [0, 0], d: 2 * m.paraf_prato_r, count: 3, start: 90 deg)
+  sketch paraf_plan on xy(0) { outline = repeat(circle(d: m.paraf_d), at: pontos) }
+  furos = cut(paraf_plan)
+  sketch cabeca_plan on xy(base) { outline = repeat(circle(d: cabeca_d), at: pontos) }
+  cabecas = cut(cabeca_plan, depth: 10)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  // Lugar de cada setor do prato, com o meio do setor sobre um parafuso.
+  frame setores = spin(place(origin: [0, 0, 0], z: [0, 0, 1], x: [0, 1, 0]), count: 3, about: z)
+}

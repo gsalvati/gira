@@ -55,6 +55,7 @@ This repository contains the firmware for a **Smart Record Player** project base
 The 3D models required for printing are available in `assets/stl`. Download either the full ZIP archive or the individual 3MF project before printing:
 * [Download all STL files (ZIP)](assets/stl/gira-stl.zip)
 * [Download 3MF project](assets/stl/GIRA.3mf)
+* [Editable 3D model with version history](modelo-3d/README.md) and [circuit board draft](placa/LEIA-ME.md) (in Portuguese)
 
 ## � Schematics and Documentation
 The wiring schematics are available at [assets/Schematics.pdf](assets/Schematics.pdf). Download it before connecting the components.

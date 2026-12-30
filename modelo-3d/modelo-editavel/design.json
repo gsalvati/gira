@@ -1,0 +1,28 @@
+{
+ "v": 1,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-24T00:27:00Z"
+ },
+ "title": "Gira v1: toca-discos completo",
+ "units": "engineering",
+ "couldInjure": true,
+ "suggest": [
+  {
+   "title": "Build it",
+   "about": "Imprimir, comprar e montar as peças"
+  },
+  {
+   "title": "Compare angles",
+   "about": "Ângulo da cápsula ao longo do disco"
+  },
+  {
+   "title": "Balance arm",
+   "about": "Força na agulha pelo contrapeso"
+  },
+  {
+   "title": "Test legs",
+   "about": "As pernas aguentam o peso?"
+  }
+ ]
+}

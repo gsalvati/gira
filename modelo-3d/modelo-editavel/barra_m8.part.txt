@@ -1,0 +1,30 @@
+partdown 2
+part "Parafuso M8 (referência)" {
+  use m = part("mestre.part")
+  material "Steel"
+  color "#b9bec6"
+  bought
+  designation "Parafuso M8 x {comprimento} mm, cabeça sextavada, com {arruelas} arruelas"
+  param comprimento: length = 35 in 30..60 "Comprimento sem a cabeça"
+  param dentro: length = 2 in 1..19.5 "Trecho dentro do braço (estimado pela foto)"
+  param nucleo_d: length = 7.2 in 6..8 "Diâmetro mostrado, sem a rosca"
+  let cauda_fim = m.cauda_fim
+  let eixo_z = m.barra_z
+  param cabeca_s: length = 13 in 12..14 "Cabeça, entre faces"
+  param cabeca_alt: length = 5.3 in 4..8 "Altura da cabeça"
+  param arruelas: count = 3 in 1..6 "Arruelas junto da cabeça"
+  param arruela_d: length = 22 in 16..30 "Diâmetro das arruelas (estimado pela foto)"
+  param arruela_esp: length = 2 in 1..3 "Espessura de cada arruela (estimada)"
+  let fora = comprimento - dentro
+  sketch haste_plano on xz(cauda_fim - dentro) { haste = circle(d: nucleo_d, center: [0, eixo_z]) }
+  haste = extrude(haste_plano, comprimento)
+  sketch arruelas_plano on xz(cauda_fim + fora - arruelas * arruela_esp) { disco = circle(d: arruela_d, center: [0, eixo_z]) }
+  pilha = extrude(arruelas_plano, arruelas * arruela_esp)
+  let canto = cabeca_s / 2 / cos(30 deg)
+  let meia = cabeca_s / 2
+  sketch cabeca_plano on xz(cauda_fim + fora) {
+    sextavado = polygon([[-canto, eixo_z], [-canto / 2, eixo_z - meia], [canto / 2, eixo_z - meia], [canto, eixo_z], [canto / 2, eixo_z + meia], [-canto / 2, eixo_z + meia]])
+  }
+  cabeca = extrude(cabeca_plano, cabeca_alt)
+  frame braco = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

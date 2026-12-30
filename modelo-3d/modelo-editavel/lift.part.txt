@@ -1,0 +1,61 @@
+partdown 2
+part "Lift" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#f26a1b"
+  made by print(walls: 3, infill: 60)
+
+  param raio_medio: length = 46.59 in 38..54 "Raio médio do trilho (centro no pivô)"
+  param trilho_larg: length = 5 in 4..7 "Largura do trilho"
+  param trilho_topo: length = 5.9 in 3..8 "Altura da crista que toca o braço"
+  param trilho_base: length = -3.6 in -6..0 "Base do trilho"
+  param fim_ang: angle = 22.12 in 10..60 "Ângulo do fim do trilho"
+  param batente_x: length = -8.1 in -14..-6 "Posição do batente"
+  param batente_topo: length = 18.4 in 10..22 "Altura do batente"
+  param batente_esp: length = 3 in 2.4..5 "Espessura do batente"
+  let haste_x = m.lift_x
+  let haste_y = m.lift_y
+  let haste_d = m.lift_d
+  param haste_base: length = -43.55 in -50..-36 "Ponta de baixo da haste"
+  param pino_d: length = 4.5 in 3.5..5 "Diâmetro do pino do servo"
+  param pino_z: length = -34.13 in -38..-28 "Altura do pino do servo"
+  param pino_x: length = 4.14 in 3..10 "Ponta do pino"
+
+  // Trilho em arco: o braço apoia na crista em qualquer posição do disco.
+  sketch trilho_plano on xz {
+    perfil = polygon([[raio_medio - trilho_larg / 2, trilho_base], [raio_medio + trilho_larg / 2, trilho_base], [raio_medio + trilho_larg / 2, trilho_topo - trilho_larg / 2], [raio_medio, trilho_topo], [raio_medio - trilho_larg / 2, trilho_topo - trilho_larg / 2]])
+  }
+  trilho = revolve(trilho_plano, axis: y)
+  let fx = raio_medio * cos(fim_ang)
+  let fy = raio_medio * sin(fim_ang)
+  let inc = fim_ang + 5.5 deg
+  sketch setor_plano on xy(trilho_topo + 1) {
+    setor = polygon([[batente_x + batente_esp, 5], [fx - 14 * cos(inc), fy - 14 * sin(inc)], [fx + 20 * cos(inc), fy + 20 * sin(inc)], [fx + 20 * cos(inc), 70], [batente_x + batente_esp, 70]])
+  }
+  setor = cut(setor_plano, outside: true)
+
+  // Batente que segura o braço na posição de descanso.
+  sketch batente_plano on xy(trilho_base) {
+    batente = rect(batente_esp, trilho_larg, center: [batente_x + batente_esp / 2, raio_medio - 0.27], corner: [1.99, 0, 0, 1.99])
+  }
+  batente = extrude(batente_plano, batente_topo - trilho_base)
+
+  // Haste que desliza na torre, com ponta arredondada sob o trilho.
+  sketch haste_perfil on xz(-haste_y) {
+    meio = path([haste_x, haste_base], line([haste_x + haste_d / 2 - 1, haste_base]), line([haste_x + haste_d / 2, haste_base + 1]), line([haste_x + haste_d / 2, -2]), arc([haste_x, -2 + haste_d / 2], center: [haste_x, -2], way: ccw))
+  }
+  haste = revolve(haste_perfil, axis: y, at: haste_x)
+
+  // Guia que impede a haste de girar.
+  sketch guia_plano on xy(haste_base) {
+    guia = polygon([[haste_x, haste_y - 0.86], [haste_x + 4.43, haste_y - 0.86], [haste_x + 4.43, haste_y + 0.48], [haste_x + 3.19, haste_y + 1.39], [haste_x, haste_y + 1.39]])
+  }
+  guia = extrude(guia_plano, trilho_base - haste_base + 0.5)
+
+  // Pino que corre no rasgo do braço do servo.
+  sketch pino_plano on yz(pino_x) { pino = circle(d: pino_d, center: [haste_y, pino_z]) }
+  pino = extrude(pino_plano, haste_x - pino_x)
+  pino_ponta = fillet(edges(pino.start, pino.sides), 1)
+
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,47 @@
+partdown 2
+part "Base do servo" {
+  material "PLA"
+  color "#2b2d31"
+  made by print(walls: 3, infill: 30)
+
+  param servo_comp: length = 23.3 in 22.5..24.5 "Vão do corpo do servo"
+  param servo_larg: length = 12.3 in 12..13.5 "Largura do vão"
+  param servo_prof: length = 23.1 in 18..26 "Profundidade do vão"
+  param centro_y: length = 22.14 in 18..28 "Centro do servo, em Y"
+  param centro_z: length = -30.67 in -34..-27 "Centro do servo, em Z"
+  param boca_x: length = 21.34 in 18..26 "Boca da caixa"
+  param comp_z: length = 32.58 in 30..36 "Altura da caixa"
+  param larg_y: length = 16.2 in 15..20 "Largura da caixa"
+  param fundo: length = 1.69 in 1.2..4 "Parede do fundo"
+  param furo_servo_d: length = 1.9 in 1.5..2.2 "Furo dos parafusos do servo"
+  param furo_servo_dist: length = 27.8 in 26..30 "Distância entre os parafusos"
+  param apoio_x: length = 31.13 in 28..36 "Centro do apoio na base"
+  param apoio_larg: length = 10 in 6..14 "Largura do apoio"
+
+  let y0 = centro_y + 0.1 - larg_y / 2
+
+  // Caixa do servo com as quinas arredondadas.
+  sketch caixa_plano on yz(boca_x) { caixa = rect(larg_y, comp_z, center: [centro_y + 0.1, centro_z], corner: 2) }
+  caixa = extrude(caixa_plano, servo_prof + fundo)
+
+  // Apoio que encaixa na janela da base do braço.
+  sketch apoio_plano on yz(apoio_x - apoio_larg / 2) {
+    apoio = polygon([[y0 + 1, -35], [y0 - 10, -35], [y0 - 10, -32], [y0 - 2, -25.75], [y0 - 2, -23], [y0 + 1, -23]], corner: [0, 0, 1, 2.9, 0.99, 0])
+  }
+  apoio = extrude(apoio_plano, apoio_larg)
+
+  // Vão do servo.
+  sketch vao_plano on yz(boca_x) { vao = rect(servo_larg, servo_comp, center: [centro_y, centro_z], corner: 0.65) }
+  vao = cut(vao_plano, from: -servo_prof, depth: servo_prof)
+
+  // Parafusos das orelhas do servo.
+  parafusos = hole(caixa.start, at: [[boca_x, centro_y, centro_z - furo_servo_dist / 2], [boca_x, centro_y, centro_z + furo_servo_dist / 2]], d: furo_servo_d, depth: 5)
+
+  // Saída do cabo do servo.
+  sketch cabo_plano on xz(-y0) { cabo = rect(3.98, 9, center: [42.45, -34.88], corner: 0.5) }
+  cabo = cut(cabo_plano, from: 0, depth: 2.2)
+
+  // Parafuso que prende a caixa na base do braço.
+  parafuso_base = hole(caixa.side(left), at: [27.79, y0, -44.23], d: 2.5, depth: 7, point: 118 deg)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

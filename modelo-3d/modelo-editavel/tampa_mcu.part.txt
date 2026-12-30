@@ -1,0 +1,23 @@
+partdown 2
+// Fecha a eletrônica por baixo. O contorno segue o compartimento da base, com folga.
+part "Tampa da eletrônica" {
+  use m = part("mestre.part")
+  use b = part("base.part")
+  material "PLA"
+  color "#2b2d31"
+  made by print(walls: 3, infill: 40)
+  or made by print(process: "SLS"), material "PA12"
+  param folga: length = 0.1 in 0.05..0.4 "Folga por lado"
+  param furo_d: length = 2.5 in 2..3 "Furos dos parafusos"
+  let cl = b.canal_l / 2
+  sketch plano on xy(m.fundo_z) {
+    vao = polygon([[-59, m.braco_y + cl], [-16.7, -m.caixa_frente_y], [20.78, -m.caixa_frente_y], [20.78, -39.7], [-21.6, m.braco_y - cl], [-59, m.braco_y - cl]])
+    outline = offset(vao, -folga)
+  }
+  chapa = extrude(plano, b.tampa_mcu_h)
+  sketch furos_plan on xy { outline = repeat(circle(d: furo_d), at: [[-16.21, -37.51], [-21.49, -81.17]]) }
+  furos = cut(furos_plan)
+  sketch cabeca_plan on xy(m.fundo_z + 0.9) { outline = repeat(circle(d: 4), at: [[-16.21, -37.51], [-21.49, -81.17]]) }
+  cabecas = cut(cabeca_plan, depth: 5)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,20 @@
+partdown 2
+part "Sensor MT6701 (referência)" {
+  material "FR4"
+  color "#26303a"
+  bought
+  designation "Plaquinha MT6701, 15,4 × 17,3 mm"
+  param lado_x: length = 15.4 in 14..18 "Placa, em X (medida com paquímetro)"
+  param lado_y: length = 17.3 in 16..20 "Placa, em Y (medida com paquímetro)"
+  param espessura: length = 1.6 in 0.8..2 "Espessura da placa (suposta)"
+  param chip_alt: length = 1.6 in 1..1.8 "Altura do chip SOP-8 (suposta)"
+  param chip_topo: length = -40.4 in -42..-39.5 "Topo do chip, com a placa parafusada no apoio"
+  let face = chip_topo - chip_alt
+  sketch placa_plano on xy(face) { placa = polygon([[-lado_x / 2, -lado_y / 2], [lado_x / 2, -lado_y / 2], [lado_x / 2, lado_y / 2], [-lado_x / 2, lado_y / 2]]) }
+  placa = extrude(placa_plano, espessura, down: true)
+  cantos = chamfer(edges(placa.side(placa.edge[0]) + placa.side(placa.edge[2]), placa.side(placa.edge[1]) + placa.side(placa.edge[3])), 1.8)
+  furos = hole(placa.start, at: [[-6.15, 0, face], [6.15, 0, face]], d: 2)
+  sketch chip_plano on xy(face - 0.01) { chip = rect(4, 5) }
+  chip = extrude(chip_plano, chip_alt + 0.01)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

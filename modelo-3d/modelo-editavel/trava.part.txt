@@ -1,0 +1,25 @@
+partdown 2
+// Anel que entra no canal do prato e prende os três setores. As marcas servem de estroboscópio.
+part "Trava do prato" {
+  material "PLA"
+  color "#2f3336"
+  made by print(walls: 3, infill: 100)
+  or made by print(process: "SLS"), material "PA12"
+  param trava_de: length = 96.58 in 90..98 "Diâmetro externo"
+  param trava_di: length = 79.42 in 78..86 "Diâmetro interno"
+  param trava_h: length = 3 in 2..3 "Altura"
+  param marcas: count = 36 in 12..72 "Número de marcas"
+  param marca_prof: length = 1 in 0.4..1.5 "Profundidade das marcas"
+
+  sketch anel_plan on xy { outline = circle(d: trava_de) - circle(d: trava_di) }
+  anel = extrude(anel_plan, trava_h, down: true)
+  // Marcas radiais, com 1 mm de aro inteiro de cada lado.
+  let meio = (trava_de + trava_di) / 4
+  let meia = (trava_de - trava_di) / 4 - 1.5
+  sketch marcas_plan on xy {
+    outline = spin(slot(from: [meio - meia, 0], to: [meio + meia, 0], width: 1), count: marcas)
+  }
+  rasgos = cut(marcas_plan, depth: marca_prof)
+  bordas = fillet(edges(anel.top, anel.sides), 0.4)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

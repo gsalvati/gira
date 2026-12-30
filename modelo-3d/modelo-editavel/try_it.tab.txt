@@ -1,0 +1,124 @@
+{
+ "title": "Try it",
+ "about": "O servo levanta o braço, o pivô gira até o disco e o lift baixa a cápsula",
+ "show": "world",
+ "format": "3.146",
+ "physics": 7,
+ "result": "illustrated",
+ "place": "desk",
+ "design": {
+  "fixed": true
+ },
+ "joints": {
+  "braco_gira": {
+   "sound": "plain"
+  },
+  "servo_giro": {
+   "sound": "motor"
+  },
+  "j_contrapeso": {
+   "friction": "5 N"
+  }
+ },
+ "camera": {
+  "from": [
+   35,
+   28
+  ],
+  "at": [
+   -110,
+   0,
+   0
+  ],
+  "span": 520
+ },
+ "props": {
+  "disco": {
+   "at": [
+    0,
+    0,
+    0
+   ],
+   "fixed": true,
+   "material": "PVC",
+   "shapes": [
+    {
+     "cylinder": [
+      300,
+      1.9
+     ],
+     "color": "#151515",
+     "at": [
+      0,
+      0,
+      0.95
+     ],
+     "ghost": true
+    },
+    {
+     "cylinder": [
+      100,
+      0.05
+     ],
+     "at": [
+      0,
+      0,
+      1.92
+     ],
+     "color": "#d9822b",
+     "ghost": true
+    }
+   ]
+  }
+ },
+ "scenes": [
+  {
+   "title": "Tocar um disco",
+   "seconds": 9,
+   "expect": [
+    "design stays upright",
+    "joint of braco_gira under -29 deg"
+   ],
+   "steps": [
+    {
+     "t": 0.5,
+     "for": 1,
+     "drive": "servo_giro",
+     "to": 24.5,
+     "hold": 999,
+     "button": "Levantar"
+    },
+    {
+     "t": 0.5,
+     "for": 1,
+     "drive": "bascula",
+     "to": 1.9,
+     "hold": 999
+    },
+    {
+     "t": 2.2,
+     "for": 2.5,
+     "drive": "braco_gira",
+     "to": -30,
+     "hold": 999,
+     "button": "Ir ao disco"
+    },
+    {
+     "t": 5.2,
+     "for": 1.2,
+     "drive": "servo_giro",
+     "to": 0,
+     "hold": 999,
+     "button": "Baixar"
+    },
+    {
+     "t": 5.2,
+     "for": 1.2,
+     "drive": "bascula",
+     "to": -0.82,
+     "hold": 999
+    }
+   ]
+  }
+ ]
+}

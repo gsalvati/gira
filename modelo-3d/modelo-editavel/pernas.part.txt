@@ -1,0 +1,78 @@
+partdown 2
+// Três pernas que abraçam a base por fora. A base é recortada delas, então o encaixe segue qualquer mudança.
+part "Pernas" {
+  use m = part("mestre.part")
+  use b = part("base.part")
+  material "ABS"
+  color "#f4f4f1"
+  made by print(walls: 4, infill: 40)
+  or made by print(process: "SLS"), material "PA12"
+  param chapa_h: length = 2 in 1.6..4 "Espessura da chapa central"
+  param perna_l: length = 10 in 8..14 "Largura das pernas"
+  param pe_d: length = 12 in 10..20 "Diâmetro dos pés"
+  param pe_z: length = -55 in -65..-53 "Altura do chão"
+  param pe_furo_d: length = 4.2 in 3..5 "Furo do pé de borracha"
+  param folga: length = 0.05 in 0.02..0.4 "Folga entre as pernas e a base"
+
+  // Seção de oito lados com faces a 45 graus. O topo tem 2 mm e a base 4 mm de largura.
+  let meia = formula(hi, lo, is: min(perna_l / 2, (hi - lo + 2.7) / 2))
+  let secao = formula(hi, lo, is: polygon([[-2, lo], [2, lo], [meia(hi, lo), lo + meia(hi, lo) - 2], [meia(hi, lo), hi - meia(hi, lo) + 1], [1, hi], [-1, hi], [-meia(hi, lo), hi - meia(hi, lo) + 1], [-meia(hi, lo), lo + meia(hi, lo) - 2]]))
+
+  // Perna modelo, apontada para a frente (-Y). As estações acompanham a distância e a altura dos pés.
+  let j = m.junta_z
+  let f = m.fundo_z
+  let q = formula(d, is: 35 + (d - 35) * (m.pe_r - 35) / 85)
+  sketch s0 on xz(27.5) { o = secao(j, f - 1.9) }
+  sketch s1 on xz(35) { o = secao(j, f - 1.1) }
+  sketch s2 on xz(q(45)) { o = secao(j - 4, f) }
+  sketch s3 on xz(q(55)) { o = secao(j - 7.6, f) }
+  sketch s4 on xz(q(65)) { o = secao(j - 10.7, f) }
+  sketch s5 on xz(q(75)) { o = secao(j - 13.4, f - 0.1) }
+  sketch s6 on xz(q(85)) { o = secao(f + 4.4, f - 0.7) }
+  sketch s7 on xz(q(95)) { o = secao(f + 2.6, f - 1.9) }
+  sketch s8 on xz(q(105)) { o = secao(pe_z + 9.3, pe_z + 4.2) }
+  sketch s9 on xz(m.pe_r - 1) { o = secao(pe_z + 8.1, pe_z + 1.5) }
+  perna = loft([s0, s1, s2, s3, s4, s5, s6, s7, s8, s9])
+  pernas_tras = spin(perna, count: 3, about: z)
+  teto = cut(above: xy(j))
+
+  // why: no STL antigo a perna da frente não tem chanfro embaixo e é mais larga. Ela carrega o lado da viga, então foi mantida assim.
+  sketch tira_plan on xy(j + 1) { outline = rect(20, 130, center: [0, -91]) }
+  tira_modelo = cut(tira_plan, depth: 60)
+  let secao_f = formula(hi, lo, is: polygon([[-perna_l / 2, lo], [perna_l / 2, lo], [perna_l / 2, max(hi - perna_l / 2 + 1, lo + 0.4)], [1, hi], [-1, hi], [-perna_l / 2, max(hi - perna_l / 2 + 1, lo + 0.4)]]))
+  sketch f0 on xz(q(55)) { o = secao_f(j - 7.6, f) }
+  sketch f1 on xz(q(65)) { o = secao_f(j - 10.7, f) }
+  sketch f2 on xz(q(75)) { o = secao_f(j - 13.4, f - 0.1) }
+  sketch f3 on xz(q(85)) { o = secao_f(f + 4.4, f - 0.7) }
+  sketch f4 on xz(q(95)) { o = secao_f(f + 2.6, f - 1.9) }
+  sketch f5 on xz(q(105)) { o = secao_f(pe_z + 9.3, pe_z + 4.2) }
+  sketch f6 on xz(m.pe_r - 1) { o = secao_f(pe_z + 8.1, pe_z + 1.5) }
+  perna_frente = loft([f0, f1, f2, f3, f4, f5, f6])
+
+  // A perna da frente começa na parede inclinada da base, e não dentro dela.
+  sketch frente_plan on xy(j + 1) { outline = polygon([[-12, -20], [12, -20], [12, 12 - b.df + 2.5], [-12, -12 - b.df + 2.5]]) }
+  frente = cut(frente_plan, depth: 40)
+
+  // A base inteira é subtraída, com uma folga pequena.
+  encaixe_base = cut(import: b, gap: folga)
+
+  // Chapa central que passa por baixo da base e une as três pernas.
+  sketch chapa_plan on xy(f - folga) {
+    outline = polygon([[-21, -35.5], [-21, 6.3], [-30.8, 12], [-32, 15.2], [-29, 20.7], [29, 20.7], [32, 15.2], [30.8, 12], [21, 6.3], [21, -35.5], [0, -83.3]])
+  }
+  chapa = extrude(chapa_plan, chapa_h - folga, down: true)
+  // Reforço que liga a chapa à perna da frente, fora da base.
+  sketch reforco_plan on xy(f - chapa_h) { outline = rect(4, 6, center: [0, -75.5]) }
+  reforco = extrude(reforco_plan, chapa_h + 1.5)
+
+  // Pés redondos, com furo para o pé de borracha.
+  let pts = ring(center: [0, 0], d: 2 * m.pe_r, count: 3, start: -90 deg)
+  sketch pes_plan on xy(pe_z) { outline = repeat(circle(d: pe_d), at: pts) }
+  pes = extrude(pes_plan, 5)
+  sketch pes_topo_plan on xy(pe_z + 5) { outline = repeat(circle(d: pe_d), at: pts) }
+  pes_topo = extrude(pes_topo_plan, 3, draft: 44.9 deg)
+  sketch pes_furo_plan on xy(pe_z + 6) { outline = repeat(circle(d: pe_furo_d), at: pts) }
+  pes_furos = cut(pes_furo_plan, depth: 20)
+
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

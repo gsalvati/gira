@@ -1,0 +1,23 @@
+partdown 2
+part "Chave de alavanca (referência)" {
+  material "Steel"
+  color "#2f62c4"
+  bought
+  designation "Chave de alavanca em miniatura, rosca de 5 mm (modelo a confirmar)"
+  param corpo_x: length = 5 in 4..5.5 "Corpo, largura"
+  param corpo_z: length = 8.1 in 7..8.3 "Corpo, altura"
+  param corpo_prof: length = 9 in 7..12 "Corpo, profundidade (estimada)"
+  param rosca_d: length = 4.7 in 4.5..4.8 "Rosca, diâmetro"
+  param alavanca: length = 11 in 8..14 "Alavanca, comprimento (estimado)"
+  let cx = 46.64
+  let cz = -40.17
+  sketch corpo_plano on xz(82.1) { corpo = rect(corpo_x, corpo_z, center: [cx, cz]) }
+  corpo = extrude(corpo_plano, corpo_prof, down: true)
+  sketch rosca_plano on xz(82) { rosca = circle(d: rosca_d, center: [cx, cz]) }
+  rosca = extrude(rosca_plano, 6.2)
+  sketch porca_plano on xz(84.2) { porca = ngon(6, across: 7.5, center: [cx, cz]) }
+  porca = extrude(porca_plano, 1.6)
+  sketch alavanca_plano on xz(88) { alavanca = circle(d: 2.6, center: [cx, cz]) }
+  haste = extrude(alavanca_plano, alavanca)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

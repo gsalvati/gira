@@ -1,0 +1,64 @@
+partdown 2
+part "Base do anti-skating" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#e8e6df"
+  made by print(walls: 3, infill: 50)
+
+  let colo_d = m.colo_d
+  param folga: length = 0.2 in 0..0.5 "Folga por lado no colo"
+  param aba_d: length = 25 in 20..32 "Diâmetro externo da abraçadeira"
+  param topo_z: length = -13 in -14..-11 "Topo da abraçadeira"
+  param base_z: length = -19 in -21..-17 "Base da abraçadeira"
+  param chanfro: length = 3 in 0..4 "Chanfro de baixo"
+  param trava_d: length = 3 in 2.4..3.4 "Furo do parafuso de trava"
+  param trava_z: length = -17 in -18..-15 "Altura da trava"
+  param haste_larg: length = 10 in 8..14 "Largura da haste"
+  param haste_topo: length = -11.5 in -13..-9 "Topo da haste"
+  param haste_alt: length = 5 in 4..7 "Altura da haste"
+  param haste_fim: length = 36.14 in 25..50 "Fim da haste"
+  param rasgo_larg: length = 4.35 in 3.7..6.4 "Largura do rasgo"
+  param rasgo_ini: length = 14.54 in 13..18 "Início do rasgo"
+  param rasgo_fim: length = 32.04 in 20..46 "Fim do rasgo"
+  param parafuso_d: length = 3 in 2.4..3.4 "Furo do parafuso de ajuste"
+  param cabeca_d: length = 6.5 in 5.5..7 "Alojamento da cabeça do parafuso"
+  param cabeca_prof: length = 1.5 in 0..3 "Profundidade da cabeça"
+
+  // Abraçadeira aberta que encaixa no colo do pivô.
+  sketch meia_aba on xz {
+    aba = polygon([[0, topo_z], [aba_d / 2, topo_z], [aba_d / 2, base_z + chanfro], [aba_d / 2 - chanfro, base_z], [0, base_z]])
+  }
+  aba = revolve(meia_aba, axis: y)
+  sketch boca_plano on xy(topo_z + 1) {
+    boca = polygon([[-20, 4.83], [20, 4.83], [20, 20], [-20, 20]]) + polygon([[-20, 5], [-0.6, 5], [0, 0], [-3.03, -5.53], [-5.52, -10.09], [-7, -16], [-20, -16]])
+  }
+  boca = cut(boca_plano, depth: topo_z - base_z + 2)
+
+  // Haste com o rasgo onde corre o miolo.
+  sketch haste_plano on xz(9.5) {
+    haste = rect(haste_larg, haste_alt, center: [0, haste_topo - haste_alt / 2])
+  }
+  haste = extrude(haste_plano, haste_fim - 9.5)
+  haste_borda = chamfer(edges(haste.end, haste.sides) + edges(haste.side(left) + haste.side(right), haste.side(top) + haste.side(bottom)), 1)
+
+  // Passagem do colo.
+  sketch colo_plano on xy(haste_topo + 1) { colo = circle(d: colo_d + 2 * folga) }
+  colo = cut(colo_plano, depth: 12)
+
+  // Rasgo do miolo.
+  sketch rasgo_plano on xy(haste_topo) {
+    rasgo = rect(rasgo_larg, rasgo_fim - rasgo_ini, center: [0, -(rasgo_fim + rasgo_ini) / 2])
+  }
+  rasgo = cut(rasgo_plano, depth: haste_alt)
+
+  // Parafuso de ajuste e a cabeça embutida.
+  sketch parafuso_plano on xz(rasgo_ini - 3.4) { furo = circle(d: parafuso_d, center: [0, haste_topo - haste_alt / 2]) }
+  furo_ajuste = cut(parafuso_plano, from: -(haste_fim - rasgo_ini + 3.5), depth: haste_fim - rasgo_ini + 3.5)
+  sketch cabeca_plano on xz(haste_fim - cabeca_prof) { cabeca = circle(d: cabeca_d, center: [0, haste_topo - haste_alt / 2]) }
+  cabeca = cut(cabeca_plano, from: -cabeca_prof - 1, depth: cabeca_prof + 1)
+
+  // Parafuso que trava a abraçadeira no pivô.
+  frame lado = place(origin: [aba_d / 2, 0, trava_z], z: [1, 0, 0], x: [0, 1, 0])
+  trava = hole(lado, at: [0, 0], d: trava_d, depth: aba_d / 2)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

@@ -1,0 +1,24 @@
+partdown 2
+part "Conector RCA duplo (referência)" {
+  material "ABS"
+  color "#1b1c1f"
+  bought
+  designation "Conector RCA estéreo fêmea (corpo interno estimado)"
+  use b = part("base_tonearm.part")
+  param flange_x: length = 26 in 20..26.6 "Flange, largura (estimada pelo rebaixo)"
+  param corpo_prof: length = 10 in 6..16 "Corpo atrás da parede (estimado)"
+  param saliencia: length = 8 in 6..12 "Quanto sai da traseira (estimado pela foto)"
+  let a = b.rca_x - b.rca_dist / 2
+  let c = b.rca_x + b.rca_dist / 2
+  sketch flange_plano on xz(82.1) { flange = rect(flange_x, 16.4, center: [b.rca_x, -35.7]) }
+  flange = extrude(flange_plano, 1.8, down: true)
+  sketch corpo_plano on xz(80.4) { corpo = rect(24, 11, center: [b.rca_x, -34.58]) }
+  corpo = extrude(corpo_plano, corpo_prof, down: true)
+  sketch bocas_plano on xz(82) { bocas = circle(d: 10.8, center: [a, -34.58]) + circle(d: 10.8, center: [c, -34.58]) }
+  bocas = extrude(bocas_plano, 4)
+  sketch luvas_plano on xz(85.9) { luvas = circle(d: 8.3, center: [a, -34.58]) + circle(d: 8.3, center: [c, -34.58]) }
+  luvas = extrude(luvas_plano, saliencia - 1.8)
+  sketch furos_plano on xz(84.14 + saliencia) { furos = circle(d: 3.4, center: [a, -34.58]) + circle(d: 3.4, center: [c, -34.58]) }
+  furos = cut(furos_plano, depth: 9)
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

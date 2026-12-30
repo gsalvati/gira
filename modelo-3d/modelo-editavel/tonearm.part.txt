@@ -1,0 +1,119 @@
+partdown 2
+part "Tonearm" {
+  use m = part("mestre.part")
+  material "PLA"
+  color "#2b2d31"
+  made by print(walls: 3, infill: 30)
+
+  // Origem: eixo vertical do pivô. O tubo segue +Y e Z = 0 é o topo do prato.
+  param comprimento_efetivo: length = 230 in 215..245 "Comprimento efetivo (pivô à agulha)"
+  param angulo_offset: angle = 20.8 in 15..30 "Ângulo de offset da cápsula"
+  param desvio_ponta: angle = 5.535 in 0..10 "Desvio da agulha em relação ao tubo"
+  let agulha_ao_furo = m.agulha_ao_furo
+  param rasgo_curso: length = 4 in 0..8 "Curso dos rasgos da cápsula"
+  param rasgo_dist: length = 12.7 in 12..13 "Distância entre os rasgos"
+  param rasgo_larg: length = 2 in 2..3.2 "Largura dos rasgos"
+  param topo_z: length = 22 in 18..26 "Altura do topo do braço"
+  param placa_esp: length = 3 in 2..5 "Espessura da placa da cápsula"
+  param tubo_larg: length = 9.95 in 8..14 "Largura do tubo no topo"
+  param tubo_alt: length = 13.31 in 11..16 "Altura do triângulo do tubo"
+  param furo_fio_d: length = 4.5 in 3..5 "Furo dos fios"
+  param furo_fio_z: length = 17.62 in 16..19 "Altura do furo dos fios"
+  let eixo_z = m.eixo_h_z
+  param eixo_d: length = 3.1 in 3..3.4 "Furo do eixo horizontal"
+  param rolamento_d: length = 10 in 9.9..10.4 "Diâmetro do rolamento (623)"
+  param rolamento_prof: length = 5 in 4..5.5 "Profundidade do alojamento"
+  param cubo_d: length = 15 in 13..18 "Diâmetro do cubo"
+  param cubo_larg: length = 12 in 10..13.6 "Largura do cubo"
+  param cauda_larg: length = 18 in 14..22 "Largura da cauda"
+  let cauda_fim = m.cauda_fim
+  param rosca_d: length = 7.3 in 6..8.5 "Furo da barra do contrapeso"
+  param rosca_prof: length = 20 in 10..20 "Profundidade do furo da barra"
+  param anel_d: length = 50 in 40..60 "Diâmetro interno do anel"
+  param anel_larg: length = 2 in 1.6..4 "Largura do anel"
+
+  // Direção da cápsula e ponto médio dos parafusos, calculados a partir da agulha.
+  let giro = desvio_ponta + angulo_offset
+  let ax = sin(giro)
+  let ay = cos(giro)
+  let recuo = agulha_ao_furo + rasgo_curso / 2
+  let mx = comprimento_efetivo * sin(desvio_ponta) - recuo * ax
+  let my = comprimento_efetivo * cos(desvio_ponta) - recuo * ay
+  // Ponto da placa: n para a direita da cápsula, t para a frente.
+  let pt = formula(n, t, is: [mx + n * ay + t * ax, my - n * ax + t * ay])
+  let tubo_fim = my - 34.2
+
+  // Tubo triangular, do cubo até a placa.
+  sketch perfil_tubo on xz(-3) {
+    tri = polygon([[-tubo_larg / 2, topo_z], [0, topo_z - tubo_alt], [tubo_larg / 2, topo_z]], corner: [1, 0.5, 1])
+  }
+  tubo = extrude(perfil_tubo, tubo_fim + 3, down: true)
+
+  // Ponta do tubo inclinada, para os fios saírem sob a placa.
+  sketch ponta_plano on yz(-8) {
+    ponta = polygon([[tubo_fim - 3, topo_z - tubo_alt - 1], [tubo_fim - 3, topo_z - tubo_alt + 1], [tubo_fim - 0.4, topo_z - 6.6], [tubo_fim + 1, topo_z - placa_esp], [tubo_fim + 6, topo_z - placa_esp], [tubo_fim + 6, topo_z - tubo_alt - 1]])
+  }
+  ponta = cut(ponta_plano, from: -16, depth: 16)
+
+  // Placa da cápsula com o apoio de dedo.
+  sketch planta_placa on xy(topo_z) {
+    corpo = polygon([pt(0.5, -49.1), pt(-10, -38.5), pt(-10, -16.28), pt(-37.3, 6.2), pt(10, 6.2), pt(10, -47.07)], corner: [0, 0, 6, 2, 0, 0])
+    aro = (circle(d: anel_d + 2 * anel_larg, center: pt(0, -13.5)) - circle(d: anel_d, center: pt(0, -13.5))) & polygon([pt(-3, -60), pt(60, -60), pt(60, 30), pt(-22, 30), pt(-22, 5.9), pt(-3, 5.9)])
+    barra = polygon([pt(9, 4.2), pt(17, 4.2), pt(17, 6.2), pt(9, 6.2)])
+    outline = corpo + aro + barra
+  }
+  placa = extrude(planta_placa, placa_esp, down: true)
+
+  // Nervura que reforça a passagem do tubo para a placa.
+  sketch planta_nervura on xy(topo_z - placa_esp + 0.5) {
+    faixa = polygon([pt(4.36, -47), pt(7.67, -47), pt(7.67, -23.2), pt(4.36, -23.2)], corner: 0.8)
+  }
+  nervura = extrude(planta_nervura, 9, down: true)
+
+  nervura_ponta = fillet(edges(nervura.end, nervura.side(faixa.edge[2])), 2.4)
+
+  // Bordas chanfradas do lado do apoio de dedo.
+  borda_ombro = chamfer(edges(placa.start, placa.side(corpo.edge[0])), 2)
+  borda_dedo = chamfer(edges(placa.start, placa.side(corpo.edge[1]) + placa.side(corpo.edge[2])), 2)
+
+  // Pescoço e cauda que recebe a barra do contrapeso, em uma só planta.
+  let cl = cauda_larg / 2
+  sketch cauda_plano on xy(10) {
+    planta = polygon([[-5, 0], [-5, -17.22], [-cl, -17.22], [-cl, -cauda_fim], [cl, -cauda_fim], [cl, -17.22], [5, -17.22], [5, 0]], corner: [0, 1.95, 1.95, 0, 0, 1.95, 1.95, 0])
+  }
+  cauda = extrude(cauda_plano, topo_z - 10)
+  cauda_macia = fillet(edges(cauda.start + cauda.end, cauda.side(planta.edge[0]) + cauda.side(planta.edge[1]) + cauda.side(planta.edge[2]) + cauda.side(planta.edge[4]) + cauda.side(planta.edge[5]) + cauda.side(planta.edge[6])), 1.9)
+
+  // Cubo com os dois rolamentos e o eixo horizontal.
+  sketch perfil_cubo on yz(-cubo_larg / 2) { disco = circle(d: cubo_d, center: [0, eixo_z]) }
+  cubo = extrude(perfil_cubo, cubo_larg)
+  frame lado_dir = place(origin: [cubo_larg / 2, 0, eixo_z], z: [1, 0, 0], x: [0, 1, 0])
+  frame lado_esq = place(origin: [-cubo_larg / 2, 0, eixo_z], z: [-1, 0, 0], x: [0, 1, 0])
+  sketch aloj_dir_plano on lado_dir { disco = circle(d: rolamento_d) }
+  aloj_dir = cut(aloj_dir_plano, depth: rolamento_prof)
+  sketch aloj_esq_plano on lado_esq { disco = circle(d: rolamento_d) }
+  aloj_esq = cut(aloj_esq_plano, depth: rolamento_prof)
+  furo_eixo = hole(lado_dir, at: [0, 0], d: eixo_d)
+
+  // Furo dos fios ao longo do tubo, aberto sob a placa e junto ao cubo.
+  sketch fio_plano on xz(-cubo_d / 2 + 0.5) { fio = circle(d: furo_fio_d, center: [0, furo_fio_z]) }
+  furo_fio = cut(fio_plano, depth: my - 28 - cubo_d / 2 + 0.5)
+
+  // Janela lateral por onde os fios descem para a base.
+  frame lado_janela = place(origin: [10, 13.25, furo_fio_z], z: [1, 0, 0], x: [0, 1, 0])
+  janela_fio = hole(lado_janela, at: [0, 0], d: furo_fio_d, depth: 10)
+
+  // Furo cego para a barra roscada do contrapeso.
+  furo_barra = hole(cauda.front, at: [0, m.barra_z], d: rosca_d, depth: rosca_prof, point: 118 deg)
+
+  // Rasgos de ajuste da cápsula.
+  sketch rasgos_plano on xy(topo_z) {
+    esquerdo = slot(from: pt(-rasgo_dist / 2, -rasgo_curso / 2), to: pt(-rasgo_dist / 2, rasgo_curso / 2), width: rasgo_larg)
+    direito = slot(from: pt(rasgo_dist / 2, -rasgo_curso / 2), to: pt(rasgo_dist / 2, rasgo_curso / 2), width: rasgo_larg)
+  }
+  rasgos = cut(rasgos_plano, depth: placa_esp + 1)
+
+  frame pivo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+  frame agulha = place(origin: [comprimento_efetivo * sin(desvio_ponta), comprimento_efetivo * cos(desvio_ponta), 0], z: [0, 0, 1])
+  frame capsula = place(origin: [comprimento_efetivo * sin(desvio_ponta), comprimento_efetivo * cos(desvio_ponta), topo_z - placa_esp - 19], z: [0, 0, 1], x: [ay, -ax, 0])
+}

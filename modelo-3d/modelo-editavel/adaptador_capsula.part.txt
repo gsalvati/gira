@@ -1,0 +1,17 @@
+partdown 2
+part "Adaptador da cápsula" {
+  material "PLA"
+  color "#e8e6df"
+  made by print(walls: 3, infill: 100)
+
+  param lado: length = 7 in 6..10 "Lado"
+  param comprimento: length = 7 in 5..12 "Comprimento"
+  param passo: length = 4.1 in 3..5 "Distância entre pinos"
+  param pino_d: length = 1.5 in 1.2..2 "Furo dos pinos"
+
+  // Bloco que junta os quatro terminais da cápsula.
+  sketch bloco_plano on xz { bloco = rect(lado, lado, corner: 1) }
+  bloco = extrude(bloco_plano, comprimento)
+  pinos = hole(bloco.front, at: grid(center: [0, 0], count: [2, 2], step: [passo, passo]), d: pino_d)
+  frame centro = place(origin: [0, -comprimento / 2, 0], z: [0, 0, 1], x: [1, 0, 0])
+}

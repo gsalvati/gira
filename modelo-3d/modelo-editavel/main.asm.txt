@@ -1,5 +1,5 @@
 partdown 2
-assembly "Gira v1: toca-discos completo" {
+assembly "Gira v2: com a placa projetada" {
   // Origem no eixo do prato, topo do prato em Z = 0. O eixo do braço fica em X -199,3 e Y -80,5.
   use mestre = part("mestre.part")
   use base = part("base.part")
@@ -41,15 +41,14 @@ assembly "Gira v1: toca-discos completo" {
   use base_servo = part("base_servo.part")
   use servo = part("servo.part")
   use braco_servo = part("braco_servo.part")
-  use placa = part("supermini.part")
   use sensor = part("sensor_mt6701.part")
 
   // Eletrônica dentro da base do braço, como referência de espaço. Os fios não são desenhados.
-  use placa_perfurada = part("placa_perfurada.part")
-  use driver_tmc2209 = part("driver_tmc2209.part")
-  use conector_motor = part("conector_motor.part")
-  use capacitor = part("capacitor.part")
-  use conversor_5v = part("conversor_5v.part")
+  // Placa de circuito v0.1, com o driver TMC2209 e a ESP32-C3 SuperMini soldados. Substitui a placa perfurada da v1.
+  use placa = assembly("placa_v01.step")
+  use parafuso_placa_a = part("parafuso_placa.part")
+  use parafuso_placa_b = part("parafuso_placa.part")
+  use parafuso_placa_c = part("parafuso_placa.part")
   use placa_usb_pd = part("placa_usb_pd.part")
   use chave_alavanca = part("chave_alavanca.part")
   use conector_rca = part("conector_rca.part")
@@ -82,13 +81,11 @@ assembly "Gira v1: toca-discos completo" {
   joint j_base_lift = fixed(base_braco.pivo, base_lift.pivo, same_way: true)
   joint j_base_servo = fixed(base_braco.pivo, base_servo.pivo, same_way: true)
   joint j_servo = fixed(base_braco.pivo, servo.pivo, same_way: true)
-  joint j_placa = fixed(base_braco.pivo, placa.pivo, same_way: true)
   joint j_sensor = fixed(base_braco.pivo, sensor.pivo, same_way: true)
-  joint j_placa_perfurada = fixed(base_braco.pivo, placa_perfurada.pivo, same_way: true)
-  joint j_driver_tmc2209 = fixed(base_braco.pivo, driver_tmc2209.pivo, same_way: true)
-  joint j_conector_motor = fixed(base_braco.pivo, conector_motor.pivo, same_way: true)
-  joint j_capacitor = fixed(base_braco.pivo, capacitor.pivo, same_way: true)
-  joint j_conversor_5v = fixed(base_braco.pivo, conversor_5v.pivo, same_way: true)
+  joint j_placa = fixed(base_braco.pivo, placa.world, same_way: true)
+  joint j_parafuso_placa_a = fixed(base_braco.pivo, parafuso_placa_a.eixo, same_way: true, offset_a: place(origin: [1.9, -21.4, 0], z: [0, 0, 1], x: [1, 0, 0]))
+  joint j_parafuso_placa_b = fixed(base_braco.pivo, parafuso_placa_b.eixo, same_way: true, offset_a: place(origin: [40.1, -21.4, 0], z: [0, 0, 1], x: [1, 0, 0]))
+  joint j_parafuso_placa_c = fixed(base_braco.pivo, parafuso_placa_c.eixo, same_way: true, offset_a: place(origin: [1.9, -51.1, 0], z: [0, 0, 1], x: [1, 0, 0]))
   joint j_placa_usb_pd = fixed(base_braco.pivo, placa_usb_pd.pivo, same_way: true)
   joint j_chave_alavanca = fixed(base_braco.pivo, chave_alavanca.pivo, same_way: true)
   joint j_conector_rca = fixed(base_braco.pivo, conector_rca.pivo, same_way: true)
@@ -136,5 +133,8 @@ assembly "Gira v1: toca-discos completo" {
   pose tocando = [braco_gira: -30 deg, bascula: -0.82 deg, servo_giro: 0 deg]
   pose levantado = [braco_gira: -30 deg, bascula: 1.9 deg, servo_giro: 24.5 deg]
   pose repouso = [braco_gira: 0.341 deg, bascula: -0.82 deg, servo_giro: 0 deg]
+  // Os pinos dos conectores são soldados em furos justos da placa.
+  fit pinos_motor = pressed(placa.comp_08, placa.placa_1v6, by: 0.25)
+  fit pinos_sensor = pressed(placa.comp_09, placa.placa_1v6, by: 0.25)
   check no_collisions(sweep: [])
 }

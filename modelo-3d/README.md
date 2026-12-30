@@ -1,6 +1,6 @@
 # Modelo 3D do Gira
 
-Versão nesta pasta: **v1**, que reproduz o toca-discos que funciona hoje, a partir dos STL em [`assets/stl`](../assets/stl).
+Versão nesta pasta: **v2**, com a placa de circuito projetada na caixa e o braço realinhado. A v1, que reproduz o toca-discos que funciona hoje a partir dos STL em [`assets/stl`](../assets/stl), está no histórico do git.
 
 | Pasta ou arquivo | O que é |
 |---|---|
@@ -23,3 +23,4 @@ Prato, pernas, apoio das pernas e tampa da base do braço em ABS. As outras peç
 | Versão | Data | O que mudou |
 |---|---|---|
 | v1 | 2026-12-24 | Primeira versão refeita. Reproduz as peças publicadas em `assets/stl`. |
+| v2 | 2026-12-24 | Placa de circuito v0.1 no lugar da placa perfurada e dos módulos avulsos, com três ressaltos na base do braço para parafusá-la. Braço com 232,82 mm e cápsula a 23,66° (antes 230 mm e 20,8°), alinhamento Baerwald. Reimprimir: `base_tonearm` e `tonearm`. |

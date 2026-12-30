@@ -42,6 +42,9 @@ part "Base do braço" {
   let placa_larg = m.placa_larg
   param placa_folga: length = 1.74 in 0.5..3 "Folga da placa no comprimento (o USB avança na parede)"
   param chave_d: length = 4.9 in 3..7 "Furo da chave de alavanca"
+  param ressalto_d: length = 5 in 4.4..5.4 "Ressaltos da placa de circuito: diâmetro"
+  param ressalto_furo: length = 1.6 in 1.5..1.8 "Ressaltos da placa: furo piloto para M2"
+  let placa_z = -27
   param tampa_furo: length = 3 in 2.4..3.4 "Furos da tampa"
 
   // Torre do pivô.
@@ -144,6 +147,12 @@ part "Base do braço" {
     regua_c = rect(25, 3, center: [15.09, -19.73])
   }
   reguas = extrude(reguas_plano, 5.01, down: true)
+  // Ressaltos onde a placa de circuito é parafusada, na mesma altura das réguas.
+  let ressaltos_xy = [[1.9, -21.4], [40.1, -21.4], [1.9, -51.1]]
+  sketch ressaltos_plano on xy(vz + 0.01) { ressaltos = repeat(circle(d: ressalto_d), at: ressaltos_xy) }
+  ressaltos = extrude(ressaltos_plano, vz + 0.01 - placa_z, down: true)
+  sketch ressaltos_furo_plano on xy(placa_z) { ressaltos_furo = repeat(circle(d: ressalto_furo), at: ressaltos_xy) }
+  ressaltos_furo = cut(ressaltos_furo_plano, from: -5.2, depth: 5.2)
   sketch trava_placa_plano on xy(vz + 0.01) { trava_placa = rect(5.1, 2, center: [ix1 - 2.45, cz - 9.06]) }
   trava_placa = extrude(trava_placa_plano, 13, down: true)
   frame tampa = place(origin: [0, 0, base_z], z: [0, 0, -1], x: [1, 0, 0])

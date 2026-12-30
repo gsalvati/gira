@@ -1,6 +1,6 @@
 {
  "title": "Compare angles",
- "about": "Ângulo da cápsula ao longo do disco",
+ "about": "Ângulo da cápsula: v2 e v1",
  "show": "model",
  "format": "3.146",
  "headline": "Erro de {erro_atual:1}° neste raio",
@@ -8,19 +8,17 @@
  "look": "top",
  "faint": "rest",
  "let": {
+  "L_v1": "230 mm",
+  "desloc_v1": "20.8",
   "L": "tonearm.comprimento_efetivo",
   "desloc": "tonearm.angulo_offset",
   "D": "sqrt(mestre.pivo_x^2 + mestre.pivo_y^2)",
   "erro_atual": "asin((L^2 + raio^2 - D^2) / (2 * L * raio)) - desloc",
-  "r1": "66 mm",
-  "r2": "120.9 mm",
-  "L_ideal": "sqrt(D^2 + r1 * r2)",
-  "desloc_ideal": "asin((r1 + r2) / (2 * L_ideal))",
-  "erro_ideal": "asin((L_ideal^2 + raio^2 - D^2) / (2 * L_ideal * raio)) - desloc_ideal",
+  "erro_v1": "asin((L_v1^2 + raio^2 - D^2) / (2 * L_v1 * raio)) - desloc_v1",
   "rmin": "60.3 mm",
   "rmax": "146 mm",
   "pior_atual": "max(abs(asin((L^2 + rmin^2 - D^2) / (2 * L * rmin)) - desloc), abs(asin((L^2 + rmax^2 - D^2) / (2 * L * rmax)) - desloc), abs(asin(sqrt(L^2 - D^2) / L) - desloc))",
-  "pior_ideal": "max(abs(asin((L_ideal^2 + rmin^2 - D^2) / (2 * L_ideal * rmin)) - desloc_ideal), abs(asin((L_ideal^2 + rmax^2 - D^2) / (2 * L_ideal * rmax)) - desloc_ideal), abs(asin(sqrt(L_ideal^2 - D^2) / L_ideal) - desloc_ideal))",
+  "pior_v1": "max(abs(asin((L_v1^2 + rmin^2 - D^2) / (2 * L_v1 * rmin)) - desloc_v1), abs(asin((L_v1^2 + rmax^2 - D^2) / (2 * L_v1 * rmax)) - desloc_v1), abs(asin(sqrt(L_v1^2 - D^2) / L_v1) - desloc_v1))",
   "rumo": "atan2(0 - mestre.pivo_x, 0 - mestre.pivo_y) - acos((L^2 + D^2 - raio^2) / (2 * L * D))",
   "braco_gira": "tonearm.desvio_ponta - rumo",
   "px": "mestre.pivo_x + L * sin(rumo)",
@@ -32,20 +30,95 @@
   "lado": "if(tx * cx + ty * cy < 0, -1, 1)"
  },
  "rows": [
-  {"name": "Raio no disco", "slider": "raio", "range": [60.3, 146], "start": 146, "step": 0.1, "shownAs": "length", "value": "{raio as length:0}", "play": false},
-  {"name": "Maior erro, como está", "value": "{pior_atual:1}°", "color": "orange", "parts": ["braco"], "note": "Braço de {L as length:0} e cápsula a {desloc:1}°, como no modelo."},
-  {"name": "Maior erro, Baerwald", "value": "{pior_ideal:1}°", "color": "blue", "parts": ["capsula"], "note": "Mesmo pivô, com {L_ideal as length:1} do pivô à agulha e cápsula a {desloc_ideal:1}°."},
-  {"name": "Erro neste raio, Baerwald", "value": "{erro_ideal:1}°"}
+  {
+   "name": "Raio no disco",
+   "slider": "raio",
+   "range": [
+    60.3,
+    146
+   ],
+   "start": 146,
+   "step": 0.1,
+   "shownAs": "length",
+   "value": "{raio as length:0}",
+   "play": false
+  },
+  {
+   "name": "Maior erro, v2",
+   "value": "{pior_atual:1}°",
+   "color": "blue",
+   "parts": [
+    "braco"
+   ],
+   "note": "Braço de {L as length:1} e cápsula a {desloc:1}° (alinhamento Baerwald)."
+  },
+  {
+   "name": "Maior erro, v1",
+   "value": "{pior_v1:1}°",
+   "color": "orange",
+   "parts": [
+    "capsula"
+   ],
+   "note": "Braço de {L_v1 as length:0} e cápsula a {desloc_v1:1}°, com o mesmo pivô."
+  },
+  {
+   "name": "Erro neste raio, v1",
+   "value": "{erro_v1:1}°"
+  }
  ],
  "marks": [
-  {"from": ["px - 60 * lado * tx", "py - 60 * lado * ty", 24], "to": ["px + 60 * lado * tx", "py + 60 * lado * ty", 24], "text": "Sulco", "color": "green"},
-  {"from": ["px - 45 * cx", "py - 45 * cy", 24], "to": ["px + 45 * cx", "py + 45 * cy", 24], "text": "Cápsula", "color": "blue", "arrow": true}
+  {
+   "from": [
+    "px - 60 * lado * tx",
+    "py - 60 * lado * ty",
+    24
+   ],
+   "to": [
+    "px + 60 * lado * tx",
+    "py + 60 * lado * ty",
+    24
+   ],
+   "text": "Sulco",
+   "color": "green"
+  },
+  {
+   "from": [
+    "px - 45 * cx",
+    "py - 45 * cy",
+    24
+   ],
+   "to": [
+    "px + 45 * cx",
+    "py + 45 * cy",
+    24
+   ],
+   "text": "Cápsula",
+   "color": "blue",
+   "arrow": true
+  }
  ],
  "charts": [
-  {"name": "Erro de ângulo (graus)", "x": "raio", "label": "Raio no disco", "lines": [
-   {"name": "Como está", "y": "erro_atual", "color": "orange"},
-   {"name": "Baerwald", "y": "erro_ideal", "color": "blue"},
-   {"name": "Ideal", "y": "0", "dashed": true}
-  ]}
+  {
+   "name": "Erro de ângulo (graus)",
+   "x": "raio",
+   "label": "Raio no disco",
+   "lines": [
+    {
+     "name": "v2",
+     "y": "erro_atual",
+     "color": "blue"
+    },
+    {
+     "name": "v1",
+     "y": "erro_v1",
+     "color": "orange"
+    },
+    {
+     "name": "Ideal",
+     "y": "0",
+     "dashed": true
+    }
+   ]
+  }
  ]
 }

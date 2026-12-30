@@ -6,8 +6,8 @@ part "Tonearm" {
   made by print(walls: 3, infill: 30)
 
   // Origem: eixo vertical do pivô. O tubo segue +Y e Z = 0 é o topo do prato.
-  param comprimento_efetivo: length = 230 in 215..245 "Comprimento efetivo (pivô à agulha)"
-  param angulo_offset: angle = 20.8 in 15..30 "Ângulo de offset da cápsula"
+  param comprimento_efetivo: length = 232.82 in 215..245 "Comprimento efetivo (pivô à agulha)"
+  param angulo_offset: angle = 23.66 in 15..30 "Ângulo de offset da cápsula"
   param desvio_ponta: angle = 5.535 in 0..10 "Desvio da agulha em relação ao tubo"
   let agulha_ao_furo = m.agulha_ao_furo
   param rasgo_curso: length = 4 in 0..8 "Curso dos rasgos da cápsula"
@@ -36,7 +36,8 @@ part "Tonearm" {
   let giro = desvio_ponta + angulo_offset
   let ax = sin(giro)
   let ay = cos(giro)
-  let recuo = agulha_ao_furo + rasgo_curso / 2
+  // Os parafusos ficam no meio dos rasgos: a cápsula pode avançar ou recuar metade do curso.
+  let recuo = agulha_ao_furo
   let mx = comprimento_efetivo * sin(desvio_ponta) - recuo * ax
   let my = comprimento_efetivo * cos(desvio_ponta) - recuo * ay
   // Ponto da placa: n para a direita da cápsula, t para a frente.

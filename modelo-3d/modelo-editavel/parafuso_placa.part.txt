@@ -1,0 +1,17 @@
+partdown 2
+part "Parafuso da placa" {
+  material "Steel"
+  color "#c3c7cc"
+  bought
+  designation "Parafuso M2 × 6 autoatarraxante para plástico, cabeça de até 4 mm"
+  use b = part("base_tonearm.part")
+  param comp: length = 6 in 5..6 "Comprimento sob a cabeça"
+  param cabeca_d: length = 3.8 in 3..4 "Diâmetro da cabeça"
+  // A cabeça encosta na face de baixo da placa, de 1,6 mm.
+  let apoio = b.placa_z - 1.6
+  sketch haste_plano on xy(apoio) { haste = circle(d: 1.6) }
+  haste = extrude(haste_plano, comp)
+  sketch cabeca_plano on xy(apoio) { cabeca = circle(d: cabeca_d) }
+  cabeca = extrude(cabeca_plano, 1.4, down: true)
+  frame eixo = place(origin: [0, 0, 0], z: [0, 0, 1], x: [1, 0, 0])
+}
